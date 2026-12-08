@@ -1,0 +1,476 @@
+using RedLoader;
+using System.Collections;
+using Bolt;
+using Endnight.Rendering;
+using HarmonyLib;
+using Sons.Crafting.Structures;
+using Sons.Gameplay;
+using Sons.Input;
+using SonsSdk;
+using SonsSdk.Building;
+using TheForest.Utils;
+using TheForest.World;
+
+namespace WaterWells;
+
+public class Well
+{
+    public Transform Root, Water;
+    public InteractableWaterNode Drink;
+    public Vector3 Pos;
+    public float Vol = Wells.Max;
+    public bool Open = true;
+}
+
+// The well itself: a blueprint of three logs laid in a triangle round the hole, and, once built, a pool of ground water
+// that the game's own water node lets players drink from and fill flasks and pots at.
+public static class Wells
+{
+    public const int RecipeId = 7420500, LogId = 78;
+    public const float Max = 8, RefillSeconds = 45;
+    const string Prefix = "WaterWellsWell";
+    // A triangle of logs, each a little higher than the one it rests on.
+    public const float Side = 1.7f;
+    const float LogLength = 2.2f, LogThick = 0.34f;
+    static readonly float[] LogY = { 0.1f, 0.18f, 0.29f };
+    public const float Pool = 0.9f, Low = 0.035f, High = 0.21f;
+    public static readonly Vector3 HeapAt = new(1.3f, 0, 0.75f);
+    public static readonly Vector3 HeapSize = new(1.15f, 0.42f, 0.9f);
+
+    public static readonly List<Well> All = new();
+    public static readonly List<(Vector3 Pos, float Vol)> SavedWater = new();
+    public static (Mesh Mesh, Material Mat, int Layer) Log, Heap, Liquid, Still;
+    static ScrewStructureRegistration _reg;
+    static GameObject _grass, _holder, _template;
+    static Sons.Items.Core.StatRecipe _clean;
+    static float _next;
+    static readonly List<Il2CppSystem.Object> Kept = new();
+
+    static StructureRecipe Recipe() => CustomBlueprintManager.GetProcessedRecipes().FirstOrDefault(r => r._id == RecipeId);
+
+    static (Mesh, Material, int) Source(StructureRecipe r, string mesh)
+    {
+        foreach (var f in r._builtPrefab.GetComponentsInChildren<MeshFilter>(true))
+            if (f.sharedMesh && f.sharedMesh.name == mesh && f.GetComponent<MeshRenderer>() is { } mr) return (f.sharedMesh, mr.sharedMaterial, f.gameObject.layer);
+        return default;
+    }
+
+    // The rain catcher's water, but deep and still: dark, with the sky in it. The seep keeps the muddy original.
+    static Material Deep(Material src)
+    {
+        var m = new Material(src) { name = "WaterWellsDeep" };
+        m.SetColor("_UnderwaterFogColor", new Color(0.015f, 0.03f, 0.03f, 0));
+        m.SetFloat("_UnderwaterFogDensity", 4);
+        m.SetColor("_DeepWaterTint", new Color(0, 0.02f, 0.03f, 0));
+        m.SetFloat("_Smoothness", 0.98f);
+        m.SetColor("_Specular", new Color(0.8f, 0.8f, 0.8f, 0));
+        m.SetFloat("_NormalMaxStrength", 1);
+        m.SetFloat("_NormalMinStrength", 0.3f);
+        m.hideFlags = HideFlags.HideAndDontSave;
+        return m;
+    }
+
+    static StructureRecipe Vanilla(StructureCraftingSystem sys, int id) => sys._recipeDatabase.TryGetRecipeById(id, out var r) && r && r._builtPrefab ? r : null;
+
+    public static void Register()
+    {
+        try
+        {
+            if (!StructureCraftingSystem.TryGetInstance(out var sys)) return;
+            AccessTools.Method(typeof(CustomBlueprintManager), "InitializePrefabs")?.Invoke(null, null);
+            if (_reg == null)
+            {
+                if (Vanilla(sys, 47) is not { } shelter || Vanilla(sys, 40) is not { } planter || Vanilla(sys, 56) is not { } catcher) return;
+                Log = Source(shelter, "LogAMeshLOD0");
+                Heap = Source(planter, "DirtPileAMeshLOD2");
+                if (catcher._builtPrefab.GetComponentInChildren<RainCatcher>(true) is { } rc)
+                {
+                    _clean = rc._waterNode ? rc._waterNode._statRecipe : null;
+                    if (rc._liquidSurfaceModel && rc._liquidSurfaceModel.GetComponent<MeshFilter>() is { } lf)
+                        Liquid = (lf.sharedMesh, rc._liquidSurfaceModel.GetComponent<MeshRenderer>().sharedMaterial, rc._liquidSurfaceModel.gameObject.layer);
+                }
+                _grass = catcher._builtPrefab.transform.Find("GrassRemover")?.gameObject;
+                if (!Log.Mesh || !Heap.Mesh || !Liquid.Mesh) return;
+                Still = (Liquid.Mesh, Deep(Liquid.Mat), Liquid.Layer);
+                _reg = new ScrewStructureRegistration(Model(), RecipeId, "WaterWellRecipe");
+                CustomBlueprintManager.OnCraftingNodeCreated.Subscribe(OnNode);
+            }
+            CustomBlueprintManager.SetupObjectAsCraftingNode(_reg);
+            Built(Recipe());
+        }
+        catch (Exception e)
+        {
+            Core.Err(e);
+        }
+    }
+
+    static Vector3 Corner(int i)
+    {
+        var a = (90 + 120 * i) * Mathf.Deg2Rad;
+        var r = Side / Mathf.Sqrt(3);
+        return new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+    }
+
+    static GameObject Model()
+    {
+        var root = new GameObject(Prefix);
+        for (var i = 0; i < 3; i++)
+        {
+            var a = Corner(i);
+            var b = Corner((i + 1) % 3);
+            Lay(root.transform, (a + b) / 2 + Vector3.up * LogY[i], (b - a).normalized, i);
+        }
+        root.DontDestroyOnLoad().HideAndDontSave();
+        return root;
+    }
+
+    // The log mesh lies along its x axis; each log is rolled differently so the bark does not repeat.
+    static void Lay(Transform parent, Vector3 centre, Vector3 dir, int i)
+    {
+        var go = new GameObject("Log" + i) { layer = Log.Layer };
+        var t = go.transform;
+        t.SetParent(parent, false);
+        var size = Log.Mesh.bounds.size;
+        var rot = Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(0, 90, 0) * Quaternion.Euler(i * 110, 0, 0);
+        var scale = new Vector3(LogLength / size.x, LogThick / size.y, LogThick / size.z);
+        t.localRotation = rot;
+        t.localScale = scale;
+        t.localPosition = centre - rot * Vector3.Scale(Log.Mesh.bounds.center, scale);
+        go.AddComponent<MeshFilter>().sharedMesh = Log.Mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = Log.Mat;
+        var ing = go.AddComponent<StructureCraftingNodeIngredient>();
+        ing.OnValidate();
+        ing._itemId = LogId;
+        ing._requiresAllPreviousIngredients = true;
+    }
+
+    static void Built(StructureRecipe recipe)
+    {
+        if (!recipe) return;
+        recipe._alignToSurface = false;
+        var built = recipe._builtPrefab;
+        Pin(built);
+        if (built.GetComponent<BoxCollider>() is { } box)
+        {
+            box.center = new Vector3(0, 0.22f, 0);
+            box.size = new Vector3(Side + 0.3f, 0.44f, Side + 0.3f);
+        }
+        if (built.GetComponent<ScrewStructureDestruction>() is { } d)
+        {
+            d._structureHp = d._currentHp = 150;
+            d._impactParticleType = Sons.VFX.ParticleTypes.HitWood;
+        }
+    }
+
+    static void Pin(GameObject go)
+    {
+        if (go.GetComponent<UnityUtils.PrefabComponentEnabler>() is { } e && e.ComponentsToEnable.Get() is { } list) Kept.Add(list);
+    }
+
+    static void OnNode(StructureCraftingNode node)
+    {
+        if (!node._recipe || node._recipe._id != RecipeId) return;
+        Pin(node.gameObject);
+        var root = node.transform;
+        var bounds = new Bounds(root.position, Vector3.zero);
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            bounds.Encapsulate(r.bounds);
+            r.gameObject.AddComponent<StructureGhostSwapper>().Enable(false);
+        }
+        if (node.GetComponent<BoxCollider>() is { } box)
+        {
+            box.center = bounds.center - root.position;
+            box.size = bounds.size;
+            if (root.Find("StructureInteractionObjects/UiLocator") is { } locator) locator.localPosition = box.center + Vector3.up * 0.2f;
+        }
+    }
+
+    // OnCraftingNodeCreated only runs once, on the prefab; each placed blueprint is a copy of it.
+    [HarmonyPatch(typeof(StructureCraftingNode), nameof(StructureCraftingNode.Start))]
+    static class OnPlaced
+    {
+        static void Postfix(StructureCraftingNode __instance)
+        {
+            if (__instance._recipe && __instance._recipe._id == RecipeId && __instance.gameObject.scene.IsValid() && __instance.transform.position != Vector3.zero)
+                Core.Safe(() => Sites.Linked(__instance));
+        }
+    }
+
+    public static void PlaceGhost(Site s)
+    {
+        if (!StructureCraftingSystem.TryGetInstance(out var sys) || Recipe() is not { } r) return;
+        var building = InputSystem.GetState(InputState.StructureCrafting);
+        sys.PlaceStructureNode(r, s.Pos, Quaternion.Euler(0, s.Yaw, 0), true, default, false, false, null);
+        InputSystem.SetState(InputState.StructureCrafting, building);
+    }
+
+    [HarmonyPatch(typeof(ScrewStructureManager), "Sons_Save_ISaveGameSerializer_Sons_Crafting_Structures_ScrewStructureManager_ScrewStructuresData__OnDeserialize")]
+    static class OnLoadStructures
+    {
+        static void Prefix() => Register();
+    }
+
+    [HarmonyPatch(typeof(PrefabDatabase), nameof(PrefabDatabase.Find))]
+    static class OnFind
+    {
+        static void Prefix(PrefabId id)
+        {
+            if (_reg == null && id.Value is RecipeId or RecipeId - 1) Register();
+        }
+    }
+
+    [HarmonyPatch(typeof(ScrewStructureDestruction), nameof(ScrewStructureDestruction.Awake))]
+    static class OnBuilt
+    {
+        static void Postfix(ScrewStructureDestruction __instance)
+        {
+            if (__instance.gameObject.name.StartsWith(Prefix)) Track(__instance.transform).RunCoro();
+        }
+    }
+
+    static IEnumerator Track(Transform root)
+    {
+        yield return null;
+        if (!root || root.gameObject.scene.name == "DontDestroyOnLoad" && !(root.GetComponent<BoltEntity>() is { } e && e.isAttached)
+            || root.name.Contains("CraftingNode") || All.Exists(w => w.Root == root)) yield break;
+        try { Dress(root); }
+        catch (Exception x) { Core.Err(x); }
+    }
+
+    // Everything a finished well has besides its logs.
+    static void Dress(Transform root)
+    {
+        var w = new Well { Root = root, Pos = root.position };
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (!r.name.StartsWith("Log")) continue;
+            var cap = r.gameObject.AddComponent<CapsuleCollider>();
+            var b = Log.Mesh.bounds;
+            cap.direction = 0;
+            cap.center = b.center;
+            cap.height = b.size.x;
+            cap.radius = b.size.y * 0.45f;
+        }
+        Part(root, "Mud", Heap, new Vector3(0, 0.005f, 0), new Vector3(Pool + 0.2f, 0.05f, Pool + 0.2f));
+        w.Water = Part(root, "Water", Still, new Vector3(0, High, 0), new Vector3(Pool, 0.002f, Pool));
+        Part(root, "Heap", Heap, HeapAt, HeapSize).localRotation = Quaternion.Euler(0, 35, 0);
+        if (_grass)
+        {
+            var g = Object.Instantiate(_grass, root);
+            g.transform.localPosition = new Vector3(0.3f, 0, 0.2f);
+            g.transform.localScale = new Vector3(3.2f, 1, 3.2f);
+        }
+        var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
+        if (i >= 0)
+        {
+            w.Vol = SavedWater[i].Vol;
+            SavedWater.RemoveAt(i);
+        }
+        All.Add(w);
+        Attach(w);
+        Show(w, true);
+        Sites.Built(w);
+    }
+
+    // A mesh scaled to a size, its base at the given height.
+    public static Transform Part(Transform parent, string name, (Mesh Mesh, Material Mat, int Layer) src, Vector3 at, Vector3 size)
+    {
+        var go = new GameObject(name) { layer = src.Layer };
+        var t = go.transform;
+        t.SetParent(parent, false);
+        var b = src.Mesh.bounds;
+        var scale = new Vector3(size.x / b.size.x, size.y / b.size.y, size.z / b.size.z);
+        t.localScale = scale;
+        t.localPosition = at - new Vector3(b.center.x * scale.x, b.min.y * scale.y, b.center.z * scale.z);
+        go.AddComponent<MeshFilter>().sharedMesh = src.Mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = src.Mat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        return t;
+    }
+
+    // The game keeps one water node that it moves to whatever lake or river you look at. A copy of it, left in one place,
+    // gives a well the same drink and refill prompts and animations.
+    static bool Template()
+    {
+        if (_template) return true;
+        foreach (var n in Resources.FindObjectsOfTypeAll<InteractableWaterNode>())
+        {
+            if (!n.gameObject.scene.IsValid() || !n.name.StartsWith("DrinkableWaterNode") || !n.GetComponent<SphereCollider>()) continue;
+            _holder = new GameObject("WaterWellsTemplates");
+            _holder.SetActive(false);
+            Object.DontDestroyOnLoad(_holder);
+            _template = Object.Instantiate(n.gameObject, _holder.transform);
+            _template.name = "WaterWellsDrink";
+            return true;
+        }
+        return false;
+    }
+
+    static void Attach(Well w)
+    {
+        if (w.Drink || !w.Root || !Template()) return;
+        var go = Object.Instantiate(_template, w.Root);
+        go.transform.localPosition = new Vector3(0, High + 0.1f, 0);
+        go.SetActive(true);
+        w.Drink = go.GetComponent<InteractableWaterNode>();
+        Wire(w);
+        if (_clean) w.Drink.SetRecipe(_clean);
+        w.Drink.UpdatePosition(go.transform.position);
+        w.Open = !(w.Vol >= 1);
+        Show(w, true);
+    }
+
+    public static void Enter()
+    {
+        _next = 0;
+        Template();
+    }
+
+    public static void Clear()
+    {
+        All.Clear();
+        SavedWater.Clear();
+        (_pond, _refill, _busyUntil) = (null, null, 0);
+    }
+
+    public static Well Near(Vector3 at, float reach)
+    {
+        Well best = null;
+        var min = reach * reach;
+        foreach (var w in All)
+        {
+            if (!w.Root) continue;
+            var d = Core.Flat(w.Pos - at);
+            if (d < min) (min, best) = (d, w);
+        }
+        return best;
+    }
+
+    public static void MatchSaved()
+    {
+        foreach (var w in All)
+        {
+            var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
+            if (i < 0) continue;
+            w.Vol = SavedWater[i].Vol;
+            SavedWater.RemoveAt(i);
+            Show(w, true);
+        }
+    }
+
+    static float Level(Well w) => Mathf.Lerp(Low, High, Mathf.Clamp01(w.Vol / Max));
+
+    // The pool shows how much water there is; the prompts only show while there is a drink's worth.
+    public static void Show(Well w, bool snap)
+    {
+        if (w.Water && snap)
+        {
+            var p = w.Water.localPosition;
+            p.y = Level(w) - Liquid.Mesh.bounds.min.y * w.Water.localScale.y;
+            w.Water.localPosition = p;
+            if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Level(w) + 0.1f, 0);
+        }
+        var open = w.Vol >= 1;
+        if (w.Drink && open != w.Open)
+        {
+            w.Open = open;
+            w.Drink.TrySetActive(open);
+        }
+    }
+
+    // Where the water surface is now, in the well's space.
+    static float Surface(Well w) => w.Water.localPosition.y + Liquid.Mesh.bounds.min.y * w.Water.localScale.y;
+
+    public static void Tick()
+    {
+        var dt = Time.deltaTime;
+        foreach (var w in All)
+        {
+            if (!w.Water) continue;
+            var now = Surface(w);
+            var want = Level(w);
+            if (Mathf.Abs(now - want) < 0.0005f) continue;
+            var step = Mathf.MoveTowards(now, want, dt * 0.06f) - now;
+            w.Water.localPosition += Vector3.up * step;
+            if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Surface(w) + 0.1f, 0);
+        }
+        if (Time.time < _next) return;
+        _next = Time.time + 2;
+        All.RemoveAll(w => !w.Root);
+        foreach (var w in All)
+            if (!w.Drink) Attach(w);
+        if (Core.Host) Refill(2);
+    }
+
+    // Ground water seeps back in, faster while it rains. It never freezes: in winter, wells keep working when rain catchers do not.
+    static void Refill(float dt)
+    {
+        var rain = WeatherSystem.Instance && WeatherSystem.Instance.IsRaining;
+        foreach (var w in All)
+        {
+            if (w.Vol >= Max) continue;
+            var before = Mathf.FloorToInt(w.Vol);
+            w.Vol = Mathf.Min(Max, w.Vol + dt / RefillSeconds * (rain ? 2 : 1));
+            Show(w, false);
+            if (Mathf.FloorToInt(w.Vol) != before) Net.Water(w);
+        }
+    }
+
+    public static void Take(Well w)
+    {
+        w.Vol = Mathf.Max(0, w.Vol - 1);
+        Show(w, false);
+        Net.Water(w);
+    }
+
+    public static void Heard(Vector3 at, float vol)
+    {
+        if (Near(at, 0.5f) is { } w)
+        {
+            w.Vol = vol;
+            Show(w, false);
+            return;
+        }
+        SavedWater.RemoveAll(s => Core.Flat(s.Pos - at) < 0.25f);
+        SavedWater.Add((at, vol));
+    }
+
+    static TheForest.Player.Actions.PlayerDrinkPondAction _pond;
+    static TheForest.Player.Actions.PlayerRefillContainerAction _refill;
+    static float _busyUntil;
+
+    // A copied water node has nobody listening to it: the lakes' own node is wired to the player's drink action at runtime.
+    // The well wires its node itself. Each drink or each container filled takes one draw from the well.
+    static void Wire(Well w)
+    {
+        w.Drink.OnTakeEvent = (Il2CppSystem.Action)new Action(() => Core.Safe(() => Use(w, false)));
+        w.Drink.OnUseEvent = (Il2CppSystem.Action)new Action(() => Core.Safe(() => Use(w, true)));
+    }
+
+    static void Use(Well w, bool refill)
+    {
+        if (w.Vol < 1 || !w.Drink || Time.time < _busyUntil || !LocalPlayer.Transform) return;
+        if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
+        if (!_refill) _refill = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerRefillContainerAction>(true);
+        if (refill)
+        {
+            if (!_refill || !w.Drink.HasValidContainerEquipped(out _)) return;
+            _refill.RefillContainer(w.Drink, false);
+        }
+        else
+        {
+            if (!_pond) return;
+            _pond.DrinkFrom(w.Drink);
+        }
+        _busyUntil = Time.time + 2.5f;
+        if (Core.Client)
+        {
+            w.Vol = Mathf.Max(0, w.Vol - 1);
+            Show(w, false);
+            Net.Draw(w);
+        }
+        else Take(w);
+    }
+}

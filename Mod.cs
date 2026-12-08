@@ -1,0 +1,62 @@
+using SonsSdk;
+
+namespace WaterWells;
+
+public class WaterWellsMod : SonsMod, ICustomSaveable<Data>
+{
+    public string Name => "WaterWells";
+    public bool IncludeInPlayerSave => false;
+    public Data Save() => Store.Save();
+    public void Load(Data data) => Store.Load(data);
+
+    protected override void OnSdkInitialized()
+    {
+        SonsSaveTools.Register(this);
+        Core.Boot();
+    }
+}
+
+public class Data
+{
+    public int Version = 1;
+    // Wells under construction: x, y, z, yaw, logs added.
+    public List<float[]> Sites = new();
+    // Finished wells: x, y, z, water.
+    public List<float[]> Wells = new();
+}
+
+static class Store
+{
+    public static Data Pending;
+
+    public static Data Save()
+    {
+        var d = new Data();
+        if (Core.Client) return d;
+        foreach (var s in Sites.All)
+            if (s.Ghost) d.Sites.Add(new[] { s.Pos.x, s.Pos.y, s.Pos.z, s.Yaw, s.Logs });
+        foreach (var w in Wells.All)
+            if (w.Root) d.Wells.Add(new[] { w.Pos.x, w.Pos.y, w.Pos.z, w.Vol });
+        return d;
+    }
+
+    public static void Load(Data data)
+    {
+        if (Core.Client || data == null) return;
+        Pending = data;
+        if (Core.InGame) Apply();
+    }
+
+    // Runs once the world is there: water levels go to the wells the game rebuilt, unfinished sites come back as ghosts.
+    public static void Apply()
+    {
+        var d = Pending;
+        Pending = null;
+        if (d == null || Core.Client) return;
+        foreach (var w in d.Wells)
+            if (w.Length >= 4) Wells.SavedWater.Add((new Vector3(w[0], w[1], w[2]), w[3]));
+        Wells.MatchSaved();
+        foreach (var s in d.Sites)
+            if (s.Length >= 5) Sites.Restore(new Vector3(s[0], s[1], s[2]), s[3], (int)s[4]);
+    }
+}
