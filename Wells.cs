@@ -494,6 +494,20 @@ public static class Wells
     static TheForest.Player.Actions.PlayerRefillContainerAction _refill;
     static float _busyUntil;
 
+    // A copied water node keeps listening for the keys wherever the player is (the game only ever has the one it moves
+    // around): the first E after loading, even across the map, made you drink instead of picking up what you looked at.
+    [HarmonyPatch(typeof(InteractableWaterNode), "OnTakeAction")]
+    static class FarTake { static bool Prefix(InteractableWaterNode __instance) => InReach(__instance); }
+
+    [HarmonyPatch(typeof(InteractableWaterNode), "OnUseAction")]
+    static class FarUse { static bool Prefix(InteractableWaterNode __instance) => InReach(__instance); }
+
+    static bool InReach(InteractableWaterNode n)
+    {
+        if (!n || !n.name.StartsWith("WaterWellsDrink")) return true;
+        return LocalPlayer.Transform && Near(LocalPlayer.Transform.position, 3) != null;
+    }
+
     // A copied water node has nobody listening to it: the lakes' own node is wired to the player's drink action at runtime.
     // The well wires its node itself. Each drink or each container filled takes one draw from the well.
     static void Wire(Well w)
@@ -506,7 +520,8 @@ public static class Wells
     {
         if (!LocalPlayer.Transform || Time.time < _busyUntil) return;
         // The well you are standing at, whichever node heard the key.
-        if (Near(LocalPlayer.Transform.position, 3) is { } here) w = here;
+        if (Near(LocalPlayer.Transform.position, 3) is not { } here) return;
+        w = here;
         if (w.Vol < 1 || !w.Drink) return;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
         if (!_refill) _refill = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerRefillContainerAction>(true);
