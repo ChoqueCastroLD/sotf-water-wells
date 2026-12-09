@@ -1,6 +1,6 @@
 # Water Wells
 
-Dig a hole with the shovel until water seeps in, frame it with three logs, and you have a well: clean water to drink and to fill your flask, wherever you decide to live.
+Dig a hole with the shovel until water seeps in, frame it with three logs, and you have a well: clean water to drink and to fill your flask or pot, wherever you decide to live.
 
 ![A finished well](screenshots/1-well.png)
 
@@ -11,7 +11,7 @@ Single player and multiplayer. Every player needs the mod. Requires [RedLoader](
 1. **Dig.** Use the shovel on flat ground, several times in the same spot. The dirt you take out piles up beside the hole.
 2. **Water seeps in.** After six digs the hole is deep enough: muddy water seeps into it, and the blueprint of the well appears over it.
 3. **Frame it.** Bring three logs to the blueprint, like any other structure.
-4. **Drink.** The logs go up around a ring of stones, and the well fills with clean water. Drink from it, or hold your flask and fill it there.
+4. **Drink.** The logs go up around a ring of stones, and the well fills with clean water. Drink from it, or hold your flask or pot and fill it there.
 
 ![Water seeping into a fresh hole, with the blueprint of the well](screenshots/2-blueprint.png)
 
