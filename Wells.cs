@@ -30,16 +30,17 @@ public static class Wells
     public const float Max = 8, RefillSeconds = 45;
     const string Prefix = "WaterWellsWell";
     // A triangle of logs, each a little higher than the one it rests on.
-    public const float Side = 1.7f;
-    const float LogLength = 2.2f, LogThick = 0.34f;
+    public const float Side = 2.1f;
+    const float LogLength = 2.6f, LogThick = 0.34f;
     static readonly float[] LogY = { 0.1f, 0.18f, 0.29f };
-    public const float Pool = 0.9f, Low = 0.035f, High = 0.21f;
-    public static readonly Vector3 HeapAt = new(1.3f, 0, 0.75f);
+    public const float Pool = 0.9f, Low = 0.1f, High = 0.33f;
+    public static readonly Vector3 HeapAt = new(1.55f, 0, 0.95f);
     public static readonly Vector3 HeapSize = new(1.15f, 0.42f, 0.9f);
 
     public static readonly List<Well> All = new();
     public static readonly List<(Vector3 Pos, float Vol)> SavedWater = new();
     public static (Mesh Mesh, Material Mat, int Layer) Log, Heap, Liquid, Still;
+    static readonly List<(Mesh Mesh, Material Mat, int Layer)> Stones = new();
     static ScrewStructureRegistration _reg;
     static GameObject _grass, _holder, _template;
     static Sons.Items.Core.StatRecipe _clean;
@@ -70,6 +71,15 @@ public static class Wells
         return m;
     }
 
+    // The bone maker's stones are washed pale; a well's are darker, damp and earthy.
+    static Material Weathered(Material src)
+    {
+        if (!src) return src;
+        var m = new Material(src) { name = src.name + "WaterWells", hideFlags = HideFlags.HideAndDontSave };
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(0.58f, 0.56f, 0.5f, 1));
+        return m;
+    }
+
     static StructureRecipe Vanilla(StructureCraftingSystem sys, int id) => sys._recipeDatabase.TryGetRecipeById(id, out var r) && r && r._builtPrefab ? r : null;
 
     public static void Register()
@@ -89,6 +99,10 @@ public static class Wells
                     if (rc._liquidSurfaceModel && rc._liquidSurfaceModel.GetComponent<MeshFilter>() is { } lf)
                         Liquid = (lf.sharedMesh, rc._liquidSurfaceModel.GetComponent<MeshRenderer>().sharedMaterial, rc._liquidSurfaceModel.gameObject.layer);
                 }
+                // River stones from the bone maker's base, to ring the water.
+                if (Vanilla(sys, 21) is { } bones)
+                    foreach (var n in new[] { "RockVariation0", "RockVariation2", "RockVariation5" })
+                        if (Source(bones, n) is { Item1: not null } st) Stones.Add((st.Item1, Weathered(st.Item2), st.Item3));
                 _grass = catcher._builtPrefab.transform.Find("GrassRemover")?.gameObject;
                 if (!Log.Mesh || !Heap.Mesh || !Liquid.Mesh) return;
                 Still = (Liquid.Mesh, Deep(Liquid.Mat), Liquid.Layer);
@@ -164,7 +178,7 @@ public static class Wells
 
     static void Pin(GameObject go)
     {
-        if (go.GetComponent<UnityUtils.PrefabComponentEnabler>() is { } e && e.ComponentsToEnable.Get() is { } list) Kept.Add(list);
+        if (go.GetComponent<UnityUtils.PrefabComponentEnabler>() is { } e && e.ComponentsToEnable.Get() is { } list && !Kept.Exists(k => k.Pointer == list.Pointer)) Kept.Add(list);
     }
 
     static void OnNode(StructureCraftingNode node)
@@ -254,6 +268,7 @@ public static class Wells
         }
         Part(root, "Mud", Heap, new Vector3(0, 0.005f, 0), new Vector3(Pool + 0.2f, 0.05f, Pool + 0.2f));
         w.Water = Part(root, "Water", Still, new Vector3(0, High, 0), new Vector3(Pool, 0.002f, Pool));
+        Ring(root);
         Part(root, "Heap", Heap, HeapAt, HeapSize).localRotation = Quaternion.Euler(0, 35, 0);
         if (_grass)
         {
@@ -271,6 +286,35 @@ public static class Wells
         Attach(w);
         Show(w, true);
         Sites.Built(w);
+    }
+
+    // A kerb of river stones round the water, two courses high, so the pool stands in a proper well head instead of
+    // lying hidden behind the logs. The same layout for every well (seeded by index); the top course sits on the joints
+    // of the one below, a little further in.
+    const int StoneCount = 13;
+
+    static void Ring(Transform root)
+    {
+        if (Stones.Count == 0) return;
+        var ring = new GameObject("Stones").transform;
+        ring.SetParent(root, false);
+        for (var course = 0; course < 2; course++)
+            for (var i = 0; i < StoneCount; i++)
+            {
+                var n = course * StoneCount + i;
+                var h = Mathf.Abs(Mathf.Sin(n * 12.9898f + 1.7f) * 43758.5453f) % 1;
+                var a = (i + course * 0.5f + (h - 0.5f) * 0.2f) / StoneCount * Mathf.PI * 2;
+                var r = (course == 0 ? 0.56f : 0.52f) + (h - 0.5f) * 0.04f;
+                var at = new Vector3(Mathf.Cos(a) * r, course == 0 ? -0.06f : 0.15f + h * 0.02f, Mathf.Sin(a) * r);
+                var size = new Vector3(0.36f + h * 0.08f, 0.24f + h * 0.05f, 0.27f + (1 - h) * 0.05f);
+                var pivot = new GameObject("Course" + course + "_" + i).transform;
+                pivot.SetParent(ring, false);
+                pivot.localPosition = at;
+                // Long side along the ring, each turned and tipped a little differently.
+                pivot.localRotation = Quaternion.Euler((h - 0.5f) * 10, 90 - a * Mathf.Rad2Deg + (h - 0.5f) * 24, (0.5f - h) * 8);
+                var t = Part(pivot, "Stone", Stones[n % Stones.Count], Vector3.zero, size);
+                t.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
     }
 
     // A mesh scaled to a size, its base at the given height.
@@ -292,9 +336,14 @@ public static class Wells
 
     // The game keeps one water node that it moves to whatever lake or river you look at. A copy of it, left in one place,
     // gives a well the same drink and refill prompts and animations.
+    static float _lookAgain;
+
     static bool Template()
     {
         if (_template) return true;
+        // (Looked for on entering the world; if the game had none loaded yet, only now and then after that.)
+        if (Time.time < _lookAgain) return false;
+        _lookAgain = Time.time + 10;
         foreach (var n in Resources.FindObjectsOfTypeAll<InteractableWaterNode>())
         {
             if (!n.gameObject.scene.IsValid() || !n.name.StartsWith("DrinkableWaterNode") || !n.GetComponent<SphereCollider>()) continue;
@@ -325,6 +374,7 @@ public static class Wells
     public static void Enter()
     {
         _next = 0;
+        _lookAgain = 0;
         Template();
     }
 
@@ -333,6 +383,9 @@ public static class Wells
         All.Clear();
         SavedWater.Clear();
         (_pond, _refill, _busyUntil) = (null, null, 0);
+        // The copied water node belongs to the world it came from.
+        if (_holder) Object.Destroy(_holder);
+        (_holder, _template) = (null, null);
     }
 
     public static Well Near(Vector3 at, float reach)
@@ -451,20 +504,16 @@ public static class Wells
 
     static void Use(Well w, bool refill)
     {
-        if (w.Vol < 1 || !w.Drink || Time.time < _busyUntil || !LocalPlayer.Transform) return;
+        if (!LocalPlayer.Transform || Time.time < _busyUntil) return;
+        // The well you are standing at, whichever node heard the key.
+        if (Near(LocalPlayer.Transform.position, 3) is { } here) w = here;
+        if (w.Vol < 1 || !w.Drink) return;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
         if (!_refill) _refill = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerRefillContainerAction>(true);
-        if (refill)
-        {
-            if (!_refill || !w.Drink.HasValidContainerEquipped(out _)) return;
-            _refill.RefillContainer(w.Drink, false);
-        }
-        else
-        {
-            if (!_pond) return;
-            _pond.DrinkFrom(w.Drink);
-        }
+        if (refill ? !_refill || !w.Drink.HasValidContainerEquipped(out _) : !_pond) return;
         _busyUntil = Time.time + 2.5f;
+        if (refill) _refill.RefillContainer(w.Drink, false);
+        else _pond.DrinkFrom(w.Drink);
         if (Core.Client)
         {
             w.Vol = Mathf.Max(0, w.Vol - 1);

@@ -53,14 +53,25 @@ public static class Sites
         return best;
     }
 
-    static bool Allowed(Vector3 p)
+    // Not in water, not on a slope, and not crowding another well or another hole being dug.
+    static bool Allowed(Vector3 p, Site self = null)
     {
         if (WaterUtilities.WorldPositionDepthInWater(p + Vector3.up * 0.05f, false) > 0) return false;
-        if (Wells.Near(p, Apart) != null || All.Exists(s => s.Ghost && Core.Flat(s.Pos - p) < Apart * Apart)) return false;
+        if (Wells.Near(p, Apart) != null || All.Exists(s => s != self && Core.Flat(s.Pos - p) < Apart * Apart)) return false;
+        if (Blocked(p)) return false;
         var t = Terrain.activeTerrain;
         if (!t) return false;
         var local = p - t.transform.position;
         return t.terrainData.GetInterpolatedNormal(local.x / t.terrainData.size.x, local.z / t.terrainData.size.z).y >= MinSlope;
+    }
+
+    // A stump, trunk or rock standing where the well would go.
+    static bool Blocked(Vector3 p)
+    {
+        var me = LocalPlayer.Transform ? LocalPlayer.Transform.root : null;
+        foreach (var c in Physics.OverlapSphere(p + Vector3.up * 1.1f, 0.6f, -1, QueryTriggerInteraction.Ignore))
+            if (c && !c.attachedRigidbody && c.GetIl2CppType().Name != "TerrainCollider" && c.transform.root != me) return true;
+        return false;
     }
 
     // Host only.
@@ -82,6 +93,12 @@ public static class Sites
         s.Last = Time.time;
         if (s.Digs >= Needed)
         {
+            // The hole wandered as it was dug: it must still be a fair place for a well.
+            if (!Allowed(s.Pos, s))
+            {
+                Drop(s);
+                return;
+            }
             s.Ghost = true;
             Wells.PlaceGhost(s);
         }
@@ -170,7 +187,7 @@ public static class Sites
         foreach (var f in Fresh.ToList())
         {
             var node = f.Node;
-            var s = node ? All.Find(x => x.Ghost && Core.Flat(x.Pos - node.transform.position) < 0.36f) : null;
+            var s = node ? All.Find(x => x.Ghost && Core.Flat(x.Pos - node.transform.position) < 0.8f) : null;
             if (s != null) Attach(s, node);
             if (s != null || !node || Time.time - f.At > 3) Fresh.Remove(f);
         }

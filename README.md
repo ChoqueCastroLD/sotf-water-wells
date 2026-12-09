@@ -11,15 +11,15 @@ Single player and multiplayer. Every player needs the mod. Requires [RedLoader](
 1. **Dig.** Use the shovel on flat ground, several times in the same spot. The dirt you take out piles up beside the hole.
 2. **Water seeps in.** After six digs the hole is deep enough: muddy water seeps into it, and the blueprint of the well appears over it.
 3. **Frame it.** Bring three logs to the blueprint, like any other structure.
-4. **Drink.** The well fills with clean water. Drink from it, or hold your flask and fill it there.
+4. **Drink.** The logs go up around a ring of stones, and the well fills with clean water. Drink from it, or hold your flask and fill it there.
 
 ![Water seeping into a fresh hole, with the blueprint of the well](screenshots/2-blueprint.png)
 
-There is no new menu and no blueprint in the book: the well comes from digging. It only works where a well makes sense, so you cannot dig one in water, on a steep slope or right next to another well. A hole you stop digging is forgotten after ten minutes, and cancelling the blueprint fills the hole back in.
+There is no new menu and no blueprint in the book: the well comes from digging. It only works where a well makes sense, so you cannot dig one in water, on a steep slope, on top of a stump, rock or building, or right next to another well. A hole you stop digging is forgotten after ten minutes, and cancelling the blueprint fills the hole back in.
 
 ## The water
 
-- A full well holds about eight drinks. Every drink or flask lowers the water, and you can see the level go down.
+- A full well holds about eight drinks. Every drink or flask lowers the water, and you can see the level go down inside the stones.
 - Ground water seeps back in, one drink every 45 seconds, twice as fast while it rains.
 - When the well is empty you cannot drink until some water is back.
 - It never freezes. In winter, when rain catchers stop working, wells still give water.
