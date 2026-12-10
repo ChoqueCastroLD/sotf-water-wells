@@ -2,7 +2,7 @@
   "id": "WaterWells",
   "name": "Water Wells",
   "author": "sotf-mods.com",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Dig into the ground with the shovel until water seeps in, then frame the hole with three logs. The well gives clean water to drink and to fill your flask or pot, refills from the ground and never freezes.",
   "loaderVersion": "0.8.6",
   "type": "Mod",

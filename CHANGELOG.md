@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+- Fixed a crash to desktop when cooking with a pot on a fire (or using any other water the game offers) while the mod was installed.
+- Filling a pot or flask at a well works again: with one in hand, E fills it instead of drinking, and the fill always finishes.
+- Pressing E away from a well no longer reaches it: a well only answers when you stand at it.
+
 ## 1.1.1
 - Works on dedicated servers: install it on the server and on every player. The server now loads the mod, keeps the dig sites, blueprints and water levels, refills the wells and restores them from the save, and answers every player's digs and drinks.
 

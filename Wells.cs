@@ -352,7 +352,8 @@ public static class Wells
         _lookAgain = Time.time + 10;
         foreach (var n in Resources.FindObjectsOfTypeAll<InteractableWaterNode>())
         {
-            if (!n.gameObject.scene.IsValid() || !n.name.StartsWith("DrinkableWaterNode") || !n.GetComponent<SphereCollider>()) continue;
+            // (Only the lakes' node: a cooking pot on a fire carries one too.)
+            if (!n.gameObject.scene.IsValid() || !n.name.StartsWith("DrinkableWaterNode") || n.transform.parent || !n.GetComponent<SphereCollider>()) continue;
             _holder = new GameObject("WaterWellsTemplates");
             _holder.SetActive(false);
             Object.DontDestroyOnLoad(_holder);
@@ -389,7 +390,7 @@ public static class Wells
     {
         All.Clear();
         SavedWater.Clear();
-        (_pond, _refill, _busyUntil) = (null, null, 0);
+        (_pond, _refill, _busyUntil, _finishAt) = (null, null, 0, 0);
         // The copied water node belongs to the world it came from.
         if (_holder) Object.Destroy(_holder);
         (_holder, _template) = (null, null);
@@ -456,6 +457,8 @@ public static class Wells
             w.Water.localPosition += Vector3.up * step;
             if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Surface(w) + 0.1f, 0);
         }
+        Reachable();
+        Finish();
         if (Time.time < _next) return;
         _next = Time.time + 2;
         All.RemoveAll(w => !w.Root);
@@ -501,18 +504,35 @@ public static class Wells
     static TheForest.Player.Actions.PlayerRefillContainerAction _refill;
     static float _busyUntil;
 
-    // A copied water node keeps listening for the keys wherever the player is (the game only ever has the one it moves
-    // around): the first E after loading, even across the map, made you drink instead of picking up what you looked at.
-    [HarmonyPatch(typeof(InteractableWaterNode), "OnTakeAction")]
-    static class FarTake { static bool Prefix(InteractableWaterNode __instance) => InReach(__instance); }
+    // A water node listens for the keys wherever the player is (the game only ever has the one, which it moves to the
+    // lake you stand at), so a well's node only stays switched on while someone stands at it. (Patching the node's key
+    // handlers instead crashed the game whenever a cooking pot's own water node ran them.)
+    const float Reach = 4;
+    static float _nextReach;
 
-    [HarmonyPatch(typeof(InteractableWaterNode), "OnUseAction")]
-    static class FarUse { static bool Prefix(InteractableWaterNode __instance) => InReach(__instance); }
-
-    static bool InReach(InteractableWaterNode n)
+    // At a well the pot's fill animation keeps looping and never reaches the end that pours the water in (it is made for
+    // a lake below you), so once it has played the fill is completed here.
+    static float _finishAt;
+    static void Finish()
     {
-        if (!n || !n.name.StartsWith("WaterWellsDrink")) return true;
-        return LocalPlayer.Transform && Near(LocalPlayer.Transform.position, 3) != null;
+        if (_finishAt <= 0 || Time.time < _finishAt) return;
+        _finishAt = 0;
+        if (_refill && _refill._refillInProgress) _refill.CompleteRefill();
+    }
+
+    static void Reachable()
+    {
+        if (Time.time < _nextReach) return;
+        _nextReach = Time.time + 0.25f;
+        var me = LocalPlayer.Transform ? LocalPlayer.Transform.position : (Vector3?)null;
+        foreach (var w in All)
+        {
+            if (!w.Drink) continue;
+            var near = me is { } p && (w.Pos - p).sqrMagnitude < Reach * Reach;
+            if (w.Drink.gameObject.activeSelf == near) continue;
+            w.Drink.gameObject.SetActive(near);
+            if (near) w.Drink.TrySetActive(w.Open);
+        }
     }
 
     // A copied water node has nobody listening to it: the lakes' own node is wired to the player's drink action at runtime.
@@ -530,11 +550,17 @@ public static class Wells
         if (Near(LocalPlayer.Transform.position, 3) is not { } here) return;
         w = here;
         if (w.Vol < 1 || !w.Drink) return;
+        // E is the node's take key for both: with a pot or flask in hand the game means fill it, not drink.
+        if (!refill && w.Drink.HasValidContainerEquipped(out _)) refill = true;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
         if (!_refill) _refill = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerRefillContainerAction>(true);
         if (refill ? !_refill || !w.Drink.HasValidContainerEquipped(out _) : !_pond) return;
         _busyUntil = Time.time + 2.5f;
-        if (refill) _refill.RefillContainer(w.Drink, false);
+        if (refill)
+        {
+            _refill.RefillContainer(w.Drink, false);
+            _finishAt = Time.time + 2.2f;
+        }
         else _pond.DrinkFrom(w.Drink);
         if (Core.Client)
         {
