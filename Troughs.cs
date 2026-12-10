@@ -104,6 +104,7 @@ public static class Troughs
             Object.DontDestroyOnLoad(_stimHolder);
             _stimTemplate = Object.Instantiate(s.gameObject, _stimHolder.transform);
             _stimTemplate.name = "WaterWellsTroughStimulus";
+            Core.Mute(_stimTemplate);
             return _stimTemplate;
         }
         return null;

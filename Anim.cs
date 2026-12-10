@@ -35,6 +35,10 @@ public static class Anim
     static readonly List<Crank> Cranks = new();
     public static bool Busy(Well w) => Cranks.Exists(c => c.W == w);
 
+    // Only one-shot events: a looping or ambient one (rope_slide, wind_wood_structure_creaking) started with PlayOneShot
+    // never stops and turns into a constant noise at the well.
+    const string Rope = "event:/SotF Events/player sounds/Build Sounds/build_rope", Pour = "event:/SotF Events/player sounds/Cooking/cooking_Pot_WaterEmpty";
+
     const float Down = 1.7f, Wait = 0.5f, Up = 2.3f, Swing = 1.1f, Tip = 1.2f, Back = 1.0f;
 
     // The bucket hangs from the axle on its rope; set up once per windlass when it is built.
@@ -87,8 +91,7 @@ public static class Anim
         }
         else c.Pour = false;
         Cranks.Add(c);
-        Core.Sound("event:/player/foley/climb/rope_slide", root.position + Vector3.up * AxleY);
-        Core.Sound("event:/ambient/wind/wind_wood_structure_creaking", root.position + Vector3.up * AxleY);
+        Core.Sound(Rope, root.position + Vector3.up * AxleY);
     }
 
     static float Ease(float t) => t * t * (3 - 2 * t);
@@ -123,11 +126,6 @@ public static class Anim
             var k = Ease((t - Down - Wait) / Up);
             at = rest + Vector3.down * c.Depth * (1 - k);
             c.Angle = c.Depth * (1 - k) * spin;
-            if (!c.Lifting)
-            {
-                c.Lifting = true;
-                Core.Sound("event:/ambient/wind/wind_wood_structure_creaking", root.position + Vector3.up * AxleY);
-            }
         }
         else if (c.Pour && t < Down + Wait + Up + Swing + Tip + Back)
         {
@@ -146,7 +144,7 @@ public static class Anim
                     if (c.W.Trough)
                     {
                         Core.Splash(c.W.Trough.position + Vector3.up * 0.25f);
-                        Core.Sound("event:/physics/water/water_impact_soft", c.W.Trough.position);
+                        Core.Sound(Pour, c.W.Trough.position);
                     }
                 }
             }
@@ -196,12 +194,7 @@ public static class Anim
             {
                 Drops.RemoveAt(i);
                 var at = d.T.position;
-                if (d.Stone)
-                {
-                    Core.Sound("event:/physics/rock/rock_impact_heavy", at);
-                    Core.Dirt(at);
-                }
-                else Core.Sound("event:/physics/wood/wood_impact_heavy", at);
+                if (d.Stone) Core.Dirt(at);
             }
         }
         for (var i = Cranks.Count - 1; i >= 0; i--)

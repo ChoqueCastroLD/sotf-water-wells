@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+- Wells no longer make a constant background noise. The windlass used a creaking-wood ambience and a rope-slide loop that never stopped once started. It now plays short sounds only: the rope when the bucket goes down, a splash in the well, and water pouring into the trough.
+- A trough blueprint saved at the moment it was finished no longer comes back as a finished blueprint with nothing built.
+
 ## 2.0.0
 The well grows with your base. Each step is built in place, with what you hold in your hands, and each one makes the well more useful.
 

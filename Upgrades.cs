@@ -205,6 +205,8 @@ public static class Upgrades
     {
         foreach (var g in Ghosts)
         {
+            // (A blueprint whose node is gone was just built or cancelled: saving it would bring back a finished blueprint.)
+            if (!g.Node && g.RestoredAt < 0) continue;
             var n = g.Node ? g.Node.CountAddedIngredients() : g.Added;
             if (n > 0) yield return new[] { g.Kind, g.Pos.x, g.Pos.y, g.Pos.z, g.Yaw, n };
         }

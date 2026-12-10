@@ -48,6 +48,17 @@ public static class Core
 
     public static void Log(object o) => RLog.Msg("[WaterWells] " + o);
 
+    // Copies of the game's water objects must stay silent: a lake's or a stream's sound emitters would play at the well.
+    public static void Mute(GameObject go)
+    {
+        foreach (var c in go.GetComponentsInChildren<Component>(true))
+        {
+            if (!c || c is Transform) continue;
+            var n = c.GetIl2CppType().Name;
+            if (n.Contains("Emitter") || n.Contains("Audio") || n.Contains("Sound") || n.Contains("Fmod") || n.Contains("FMOD")) Object.DestroyImmediate(c);
+        }
+    }
+
     public static void Err(Exception e)
     {
         if (Seen.Add(e.Message)) RLog.Error("[WaterWells] " + e);

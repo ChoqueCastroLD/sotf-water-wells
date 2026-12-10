@@ -421,6 +421,7 @@ public static class Wells
             Object.DontDestroyOnLoad(_holder);
             _template = Object.Instantiate(n.gameObject, _holder.transform);
             _template.name = "WaterWellsDrink";
+            Core.Mute(_template);
             return true;
         }
         return false;
