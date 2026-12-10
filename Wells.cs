@@ -1,3 +1,5 @@
+using Sons.Atmosphere;
+using Sons.Environment;
 using RedLoader;
 using System.Collections;
 using Bolt;
@@ -15,11 +17,16 @@ namespace WaterWells;
 
 public class Well
 {
-    public Transform Root, Water;
+    public Transform Root, Water, Mud, Ice;
     public InteractableWaterNode Drink;
     public Vector3 Pos;
     public float Vol = Wells.Max;
-    public bool Open = true;
+    public bool Open = true, Frozen;
+    // What has been built on it (structures of their own).
+    public Transform Wall, Windlass, Trough, TroughWater;
+    public float TroughVol, TroughShown, LastStim;
+    public GameObject Stim;
+    public int Tier => Windlass ? 3 : Wall ? 2 : 1;
 }
 
 // The well itself: a blueprint of three logs laid in a triangle round the hole, and, once built, a pool of ground water
@@ -28,6 +35,11 @@ public static class Wells
 {
     public const int RecipeId = 7420500, LogId = 78;
     public const float Max = 8, RefillSeconds = 45;
+    // Per tier (log well, stone well, windlass): how many draws it holds and how long one takes to seep back.
+    public static float Cap(Well w) => w.Tier switch { 3 => 24, 2 => 16, _ => Max };
+    static float Seconds(Well w) => w.Tier switch { 3 => 20, 2 => 25, _ => RefillSeconds };
+    // Inside a stone wall the pool fills the shaft.
+    const float Shaft = 1.62f;
     const string Prefix = "WaterWellsWell";
     // A triangle of logs, each a little higher than the one it rests on.
     public const float Side = 2.1f;
@@ -38,8 +50,8 @@ public static class Wells
     public static readonly Vector3 HeapSize = new(1.15f, 0.42f, 0.9f);
 
     public static readonly List<Well> All = new();
-    public static readonly List<(Vector3 Pos, float Vol)> SavedWater = new();
-    public static (Mesh Mesh, Material Mat, int Layer) Log, Heap, Liquid, Still;
+    public static readonly List<(Vector3 Pos, float Vol, float Trough)> SavedWater = new();
+    public static (Mesh Mesh, Material Mat, int Layer) Log, Heap, Liquid, Still, Frost;
     static readonly List<(Mesh Mesh, Material Mat, int Layer)> Stones = new();
     static ScrewStructureRegistration _reg;
     static GameObject _grass, _holder, _template;
@@ -98,6 +110,9 @@ public static class Wells
                     _clean = rc._waterNode ? rc._waterNode._statRecipe : null;
                     if (rc._liquidSurfaceModel && rc._liquidSurfaceModel.GetComponent<MeshFilter>() is { } lf)
                         Liquid = (lf.sharedMesh, rc._liquidSurfaceModel.GetComponent<MeshRenderer>().sharedMaterial, rc._liquidSurfaceModel.gameObject.layer);
+                    // The catcher's own ice, for a shallow well in winter.
+                    if (rc._frozenSurfaceModel && rc._frozenSurfaceModel.GetComponentInChildren<MeshFilter>(true) is { } ff && ff.GetComponent<MeshRenderer>() is { } fr)
+                        Frost = (ff.sharedMesh, fr.sharedMaterial, ff.gameObject.layer);
                 }
                 // River stones from the bone maker's base, to ring the water.
                 if (Vanilla(sys, 21) is { } bones)
@@ -111,6 +126,7 @@ public static class Wells
             }
             CustomBlueprintManager.SetupObjectAsCraftingNode(_reg);
             Built(Recipe());
+            Upgrades.Register(Log.Layer);
         }
         catch (Exception e)
         {
@@ -176,14 +192,14 @@ public static class Wells
         }
     }
 
-    static void Pin(GameObject go)
+    public static void Pin(GameObject go)
     {
         if (go.GetComponent<UnityUtils.PrefabComponentEnabler>() is { } e && e.ComponentsToEnable.Get() is { } list && !Kept.Exists(k => k.Pointer == list.Pointer)) Kept.Add(list);
     }
 
     static void OnNode(StructureCraftingNode node)
     {
-        if (!node._recipe || node._recipe._id != RecipeId) return;
+        if (!node._recipe || node._recipe._id != RecipeId && !Upgrades.Ours(node._recipe._id)) return;
         Pin(node.gameObject);
         var root = node.transform;
         var bounds = new Bounds(root.position, Vector3.zero);
@@ -236,7 +252,7 @@ public static class Wells
     {
         static void Prefix(PrefabId id)
         {
-            if (_reg == null && id.Value is RecipeId or RecipeId - 1) Register();
+            if (_reg == null && id.Value >= RecipeId - 1 && id.Value <= Upgrades.Ids[^1]) Register();
         }
     }
 
@@ -272,7 +288,7 @@ public static class Wells
             cap.height = b.size.x;
             cap.radius = b.size.y * 0.45f;
         }
-        Part(root, "Mud", Heap, new Vector3(0, 0.005f, 0), new Vector3(Pool + 0.2f, 0.05f, Pool + 0.2f));
+        w.Mud = Part(root, "Mud", Heap, new Vector3(0, 0.005f, 0), new Vector3(Pool + 0.2f, 0.05f, Pool + 0.2f));
         w.Water = Part(root, "Water", Still, new Vector3(0, High, 0), new Vector3(Pool, 0.002f, Pool));
         Ring(root);
         Part(root, "Heap", Heap, HeapAt, HeapSize).localRotation = Quaternion.Euler(0, 35, 0);
@@ -285,13 +301,59 @@ public static class Wells
         var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
         if (i >= 0)
         {
-            w.Vol = SavedWater[i].Vol;
+            (w.Vol, w.TroughVol) = (SavedWater[i].Vol, SavedWater[i].Trough);
             SavedWater.RemoveAt(i);
         }
         All.Add(w);
         Attach(w);
         Show(w, true);
         Sites.Built(w);
+        Upgrades.Join();
+    }
+
+    // A stone wall replaces the log crib and its kerb: the logs and the little stones go, the pool widens to the shaft.
+    public static void Tiered(Well w)
+    {
+        if (!w.Root) return;
+        var walled = w.Wall;
+        foreach (var r in w.Root.GetComponentsInChildren<MeshRenderer>(true))
+            if (r.name.StartsWith("Log") || r.transform.parent && r.transform.parent.parent && r.transform.parent.parent.name == "Stones")
+                r.enabled = !walled;
+        foreach (var c in w.Root.GetComponentsInChildren<CapsuleCollider>(true))
+            if (c.name.StartsWith("Log")) c.enabled = !walled;
+        var size = walled ? Shaft : Pool;
+        Resize(w.Water, Still, size);
+        if (w.Mud) Resize(w.Mud, Heap, size + (walled ? 0.05f : 0.2f), 0.05f);
+        if (w.Ice) Resize(w.Ice, Frost, size, 0.03f);
+        Anim.Rig(w);
+        Show(w, true);
+        Freeze(w);
+    }
+
+    static void Resize(Transform t, (Mesh Mesh, Material Mat, int Layer) src, float size, float height = 0.002f)
+    {
+        if (!t || !src.Mesh) return;
+        var b = src.Mesh.bounds;
+        var y = t.localPosition.y + b.min.y * t.localScale.y;
+        t.localScale = new Vector3(size / b.size.x, height / b.size.y, size / b.size.z);
+        t.localPosition = new Vector3(t.localPosition.x, y - b.min.y * t.localScale.y, t.localPosition.z);
+    }
+
+    // A shallow well freezes over in winter like a rain catcher; the stone well's water lies too deep for the frost.
+    public static bool Winter => SeasonsManager.ActiveSeason == SeasonsManager.Season.Winter;
+
+    static void Freeze(Well w)
+    {
+        var frozen = Winter && w.Tier < 2;
+        if (frozen == w.Frozen && (!frozen || w.Ice || Core.Ds)) return;
+        w.Frozen = frozen;
+        if (!Core.Ds && frozen && !w.Ice && Frost.Mesh)
+        {
+            w.Ice = Part(w.Root, "Ice", Frost, new Vector3(0, Surface(w) + 0.01f, 0), new Vector3(w.Wall ? Shaft : Pool, 0.03f, w.Wall ? Shaft : Pool));
+            Core.Sound("event:/physics/water/water_impact_small", w.Pos);
+        }
+        if (w.Ice) w.Ice.gameObject.SetActive(frozen);
+        Show(w, true);
     }
 
     // A kerb of river stones round the water, two courses high, so the pool stands in a proper well head instead of
@@ -388,6 +450,8 @@ public static class Wells
 
     public static void Clear()
     {
+        foreach (var w in All)
+            if (w.Stim) Object.Destroy(w.Stim);
         All.Clear();
         SavedWater.Clear();
         (_pond, _refill, _busyUntil, _finishAt) = (null, null, 0, 0);
@@ -415,13 +479,13 @@ public static class Wells
         {
             var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
             if (i < 0) continue;
-            w.Vol = SavedWater[i].Vol;
+            (w.Vol, w.TroughVol) = (SavedWater[i].Vol, SavedWater[i].Trough);
             SavedWater.RemoveAt(i);
             Show(w, true);
         }
     }
 
-    static float Level(Well w) => Mathf.Lerp(Low, High, Mathf.Clamp01(w.Vol / Max));
+    static float Level(Well w) => Mathf.Lerp(Low, w.Wall ? 0.45f : High, Mathf.Clamp01(w.Vol / Cap(w)));
 
     // The pool shows how much water there is; the prompts only show while there is a drink's worth.
     public static void Show(Well w, bool snap)
@@ -433,7 +497,8 @@ public static class Wells
             w.Water.localPosition = p;
             if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Level(w) + 0.1f, 0);
         }
-        var open = w.Vol >= 1;
+        var open = w.Vol >= 1 && !w.Frozen;
+        if (w.Ice) w.Ice.localPosition = new Vector3(w.Ice.localPosition.x, Surface(w) + 0.01f - Frost.Mesh.bounds.min.y * w.Ice.localScale.y, w.Ice.localPosition.z);
         if (w.Drink && open != w.Open)
         {
             w.Open = open;
@@ -442,7 +507,7 @@ public static class Wells
     }
 
     // Where the water surface is now, in the well's space.
-    static float Surface(Well w) => w.Water.localPosition.y + Liquid.Mesh.bounds.min.y * w.Water.localScale.y;
+    static float Surface(Well w) => w.Water ? w.Water.localPosition.y + Liquid.Mesh.bounds.min.y * w.Water.localScale.y : Low;
 
     public static void Tick()
     {
@@ -461,21 +526,26 @@ public static class Wells
         Finish();
         if (Time.time < _next) return;
         _next = Time.time + 2;
+        foreach (var w in All)
+            if (!w.Root && w.Stim) Object.Destroy(w.Stim);
         All.RemoveAll(w => !w.Root);
         foreach (var w in All)
+        {
             if (!w.Drink) Attach(w);
+            Freeze(w);
+        }
         if (Core.Host) Refill(2);
     }
 
-    // Ground water seeps back in, faster while it rains. It never freezes: in winter, wells keep working when rain catchers do not.
+    // Ground water seeps back in, faster while it rains; not under ice.
     static void Refill(float dt)
     {
         var rain = WeatherSystem.Instance && WeatherSystem.Instance.IsRaining;
         foreach (var w in All)
         {
-            if (w.Vol >= Max) continue;
+            if (w.Vol >= Cap(w) || w.Frozen) continue;
             var before = Mathf.FloorToInt(w.Vol);
-            w.Vol = Mathf.Min(Max, w.Vol + dt / RefillSeconds * (rain ? 2 : 1));
+            w.Vol = Mathf.Min(Cap(w), w.Vol + dt / Seconds(w) * (rain ? 2 : 1));
             Show(w, false);
             if (Mathf.FloorToInt(w.Vol) != before) Net.Water(w);
         }
@@ -497,7 +567,7 @@ public static class Wells
             return;
         }
         SavedWater.RemoveAll(s => Core.Flat(s.Pos - at) < 0.25f);
-        SavedWater.Add((at, vol));
+        SavedWater.Add((at, vol, 0));
     }
 
     static TheForest.Player.Actions.PlayerDrinkPondAction _pond;
@@ -545,11 +615,11 @@ public static class Wells
 
     static void Use(Well w, bool refill)
     {
-        if (!LocalPlayer.Transform || Time.time < _busyUntil) return;
+        if (!LocalPlayer.Transform || Time.time < _busyUntil || Troughs.Aiming) return;
         // The well you are standing at, whichever node heard the key.
         if (Near(LocalPlayer.Transform.position, 3) is not { } here) return;
         w = here;
-        if (w.Vol < 1 || !w.Drink) return;
+        if (w.Vol < 1 || !w.Drink || w.Frozen) return;
         // E is the node's take key for both: with a pot or flask in hand the game means fill it, not drink.
         if (!refill && w.Drink.HasValidContainerEquipped(out _)) refill = true;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);

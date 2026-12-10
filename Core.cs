@@ -79,6 +79,8 @@ public static class Core
         if (!Ds && !LocalPlayer.Transform) return;
         Wells.Tick();
         Sites.Tick();
+        Upgrades.Tick();
+        Troughs.Tick();
     }
 
     static void Enter()
@@ -95,6 +97,8 @@ public static class Core
         if (!InGame) return;
         InGame = false;
         Sites.Clear();
+        Troughs.Clear();
+        Upgrades.Clear();
         Wells.Clear();
     }
 

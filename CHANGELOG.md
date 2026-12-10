@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0
+The well grows with your base. Each step is built in place, with what you hold in your hands, and each one makes the well more useful.
+
+- **Stone wall** (10 stones). Stand at a finished well holding a stone and the blueprint of a stone wall appears around it. The wall replaces the log frame: the well holds twice the water (16 drinks), refills faster (one drink every 25 s) and no longer freezes in winter, because its water lies deep under the stones.
+- **Windlass and roof** (3 logs, 4 sticks, 1 rope). Hold a log at a walled well. Two posts, a shingled roof, an axle and a bucket on a rope. The well holds 24 drinks and refills every 20 s.
+- **Trough** (1 log). Hold a log at a well with a windlass. Look at the crank and press E: the bucket goes down, comes up full and is tipped into the trough.
+  - **Animals:** deer, rabbits and other animals come to drink from a trough with water in it, as they would at a stream. Hunt from your doorstep.
+  - **Gardens:** with Garden Beds 2.1.4 or later, garden beds within a few metres of the trough water themselves from it.
+  - **Rain:** rain slowly fills the trough as well.
+- **Winter:**
+  - A plain log well freezes over: you cannot drink from it until spring. A stone well keeps giving water.
+  - The trough freezes solid in winter: no animals, no garden water, no cranking.
+- Blueprints appear only while you stand at the well holding the right material, and disappear a few seconds after you walk away if you did not start them. Started blueprints are kept with the save.
+- Stones and logs drop into place as you add them. The axle turns and the rope plays out while the bucket goes down and up.
+- New, hand-made models for every part: dressed stones with chinking, timber posts and roof, a wooden bucket and a bark-sided trough.
+- Multiplayer and dedicated servers: every player sees the same upgrades, water levels, trough and bucket. Clients build, crank and drink like the host.
+
 ## 1.1.2
 - Fixed a crash to desktop when cooking with a pot on a fire (or using any other water the game offers) while the mod was installed.
 - Filling a pot or flask at a well works again: with one in hand, E fills it instead of drinking, and the fill always finishes.

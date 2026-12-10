@@ -40,6 +40,8 @@ public class Data
     public List<float[]> Sites = new();
     // Finished wells: x, y, z, water.
     public List<float[]> Wells = new();
+    // Unfinished wall/windlass/trough blueprints: kind, x, y, z, yaw, pieces added.
+    public List<float[]> Upgrades = new();
 }
 
 static class Store
@@ -53,7 +55,8 @@ static class Store
         foreach (var s in Sites.All)
             if (s.Ghost) d.Sites.Add(new[] { s.Pos.x, s.Pos.y, s.Pos.z, s.Yaw, s.Node ? s.Node.CountAddedIngredients() : s.Logs });
         foreach (var w in Wells.All)
-            if (w.Root) d.Wells.Add(new[] { w.Pos.x, w.Pos.y, w.Pos.z, w.Vol });
+            if (w.Root) d.Wells.Add(new[] { w.Pos.x, w.Pos.y, w.Pos.z, w.Vol, w.TroughVol });
+        d.Upgrades.AddRange(Upgrades.Saved());
         return d;
     }
 
@@ -71,7 +74,9 @@ static class Store
         Pending = null;
         if (d == null || Core.Client) return;
         foreach (var w in d.Wells)
-            if (w.Length >= 4) Wells.SavedWater.Add((new Vector3(w[0], w[1], w[2]), w[3]));
+            if (w.Length >= 4) Wells.SavedWater.Add((new Vector3(w[0], w[1], w[2]), w[3], w.Length >= 5 ? w[4] : 0));
+        foreach (var u in d.Upgrades ?? new())
+            if (u.Length >= 6) Upgrades.Restore((int)u[0], new Vector3(u[1], u[2], u[3]), u[4], (int)u[5]);
         Wells.MatchSaved();
         foreach (var s in d.Sites)
             if (s.Length >= 5) Sites.Restore(new Vector3(s[0], s[1], s[2]), s[3], (int)s[4]);

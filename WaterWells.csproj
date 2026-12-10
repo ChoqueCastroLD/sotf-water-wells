@@ -137,6 +137,7 @@
       </Reference>
     </ItemGroup>
     <ItemGroup>
+      <Reference Include="Sons.Atmosphere"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Atmosphere.dll</HintPath></Reference>
       <Reference Include="Sons.Environment"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Environment.dll</HintPath></Reference>
       <Reference Include="Sons.Ai.Vail"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Ai.Vail.dll</HintPath></Reference>
       <Reference Include="Sons.Areas"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Areas.dll</HintPath></Reference>
@@ -156,6 +157,7 @@
       </None>
       <None Remove="ReleaseBuild\**" />
       <EmbeddedResource Include="Assets\*.png" />
+      <EmbeddedResource Include="Assets\wells.bin" LogicalName="WaterWells.wells.bin" />
     </ItemGroup>
 
 </Project>
