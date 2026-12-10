@@ -1,16 +1,33 @@
 using SonsSdk;
+using SonsSdk.Attributes;
 
 namespace WaterWells;
 
-public class WaterWellsMod : SonsMod, ICustomSaveable<Data>
+public class WaterWellsMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveReceiver
 {
     public string Name => "WaterWells";
     public bool IncludeInPlayerSave => false;
     public Data Save() => Store.Save();
     public void Load(Data data) => Store.Load(data);
 
-    protected override void OnSdkInitialized()
+    bool _setup;
+
+    protected override void OnSdkInitialized() => Setup();
+
+    // (A dedicated server never calls OnSdkInitialized: it sets up before the save is read, and has no player to wait
+    // for, the world being up is enough.)
+    public void OnBeforeLoadSave() => Setup();
+
+    protected override void OnGameStart()
     {
+        Setup();
+        Core.Started = true;
+    }
+
+    void Setup()
+    {
+        if (_setup) return;
+        _setup = true;
         SonsSaveTools.Register(this);
         Core.Boot();
     }

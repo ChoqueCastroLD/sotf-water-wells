@@ -30,6 +30,8 @@ Wells and half-built blueprints, with their water level, are saved with your gam
 
 The host decides where wells are dug and how much water they hold, so every player sees the same holes, the same blueprints and the same water level. Clients dig, build and drink exactly like the host.
 
+Works on dedicated servers: install it on the server and on every player.
+
 ## Install
 
 Copy the contents of the zip into the game folder, so that `Mods/WaterWells.dll` and `Mods/WaterWells/manifest.json` end up in the game's `Mods` folder.

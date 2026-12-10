@@ -214,6 +214,12 @@ public static class Wells
     public static void PlaceGhost(Site s)
     {
         if (!StructureCraftingSystem.TryGetInstance(out var sys) || Recipe() is not { } r) return;
+        // (A dedicated server has no input to keep.)
+        if (Core.Ds)
+        {
+            sys.PlaceStructureNode(r, s.Pos, Quaternion.Euler(0, s.Yaw, 0), true, default, false, false, null);
+            return;
+        }
         var building = InputSystem.GetState(InputState.StructureCrafting);
         sys.PlaceStructureNode(r, s.Pos, Quaternion.Euler(0, s.Yaw, 0), true, default, false, false, null);
         InputSystem.SetState(InputState.StructureCrafting, building);
@@ -357,9 +363,10 @@ public static class Wells
         return false;
     }
 
+    // (Only players drink: a dedicated server keeps the water level and nothing else.)
     static void Attach(Well w)
     {
-        if (w.Drink || !w.Root || !Template()) return;
+        if (Core.Ds || w.Drink || !w.Root || !Template()) return;
         var go = Object.Instantiate(_template, w.Root);
         go.transform.localPosition = new Vector3(0, High + 0.1f, 0);
         go.SetActive(true);
@@ -375,7 +382,7 @@ public static class Wells
     {
         _next = 0;
         _lookAgain = 0;
-        Template();
+        if (!Core.Ds) Template();
     }
 
     public static void Clear()

@@ -2,6 +2,7 @@ using Sons.Weapon;
 using Bolt;
 using FMODUnity;
 using RedLoader;
+using RedLoader.Utils;
 using SonsSdk;
 using SonsSdk.Networking;
 using TheForest.Utils;
@@ -11,6 +12,10 @@ namespace WaterWells;
 public static class Core
 {
     public static bool InGame;
+    // A dedicated server: no player, no camera, no screen. It keeps the sites and the water and answers the players.
+    public static bool Ds => LoaderEnvironment.IsDedicatedServer;
+    // Set when a world has started (the server has no player to wait for).
+    public static bool Started;
     public static bool Online => BoltNetwork.isRunning;
     public static bool Client => BoltNetwork.isClient;
     public static bool Host => !Client;
@@ -26,7 +31,7 @@ public static class Core
         _h.PatchAll(typeof(Core).Assembly);
         Packets.Register(Net.Event);
         _upd = () => Safe(Tick);
-        _scene = s => { if (s != ESonsScene.Game) Leave(); };
+        _scene = s => { if (s != ESonsScene.Game) { Started = false; Leave(); } };
         GlobalEvents.OnUpdate.Subscribe(_upd);
         SdkEvents.OnSonsSceneInitialized.Subscribe(_scene);
         AppDomain.CurrentDomain.SetData("waterwells.stop", (Action)Stop);
@@ -54,14 +59,24 @@ public static class Core
         catch (Exception e) { Err(e); }
     }
 
+    // A server has no player to wait for, but the world it starts with has no ground for a while yet: the sites it puts
+    // back would be judged against nothing. (Asked twice a second, only until it is there.)
+    static float _groundAt;
+    static bool GroundReady()
+    {
+        if (Time.time < _groundAt) return false;
+        _groundAt = Time.time + 0.5f;
+        return Terrain.activeTerrain && Physics.Raycast(new Vector3(0, 1000, 0), Vector3.down, 2000, ~0, QueryTriggerInteraction.Ignore);
+    }
+
     static void Tick()
     {
         if (!InGame)
         {
-            if (LocalPlayer.IsInWorld && LocalPlayer.Transform) Enter();
+            if (Ds ? Started && GroundReady() : LocalPlayer.IsInWorld && LocalPlayer.Transform) Enter();
             return;
         }
-        if (!LocalPlayer.Transform) return;
+        if (!Ds && !LocalPlayer.Transform) return;
         Wells.Tick();
         Sites.Tick();
     }
@@ -91,12 +106,19 @@ public static class Core
 
     public static float Flat(Vector3 d) => d.x * d.x + d.z * d.z;
 
+    // Nobody hears or sees anything on a dedicated server.
     public static void Sound(string path, Vector3 at)
     {
-        if (FMOD_StudioSystem.TryGetInstance(out var fmod, false)) fmod.PlayOneShot(path, at, null);
+        if (!Ds && FMOD_StudioSystem.TryGetInstance(out var fmod, false)) fmod.PlayOneShot(path, at, null);
     }
 
-    public static void Dirt(Vector3 at) => ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.Dirt, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, false);
+    public static void Dirt(Vector3 at)
+    {
+        if (!Ds) ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.Dirt, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, false);
+    }
 
-    public static void Splash(Vector3 at) => ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.WaterImpact, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, false);
+    public static void Splash(Vector3 at)
+    {
+        if (!Ds) ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.WaterImpact, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, false);
+    }
 }
