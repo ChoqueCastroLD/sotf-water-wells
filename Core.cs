@@ -91,7 +91,7 @@ public static class Core
         Wells.Tick();
         Sites.Tick();
         Upgrades.Tick();
-        Troughs.Tick();
+        Bucket.Tick();
     }
 
     static void Enter()
@@ -108,7 +108,7 @@ public static class Core
         if (!InGame) return;
         InGame = false;
         Sites.Clear();
-        Troughs.Clear();
+        Bucket.Clear();
         Upgrades.Clear();
         Wells.Clear();
     }

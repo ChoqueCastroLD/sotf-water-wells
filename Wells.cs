@@ -23,9 +23,9 @@ public class Well
     public float Vol = Wells.Max;
     public bool Open = true, Frozen;
     // What has been built on it (structures of their own).
-    public Transform Wall, Windlass, Trough, TroughWater;
-    public float TroughVol, TroughShown, LastStim;
-    public GameObject Stim;
+    public Transform Wall, Windlass;
+    // What the windlass's bucket holds (draws), once cranked up.
+    public float Bucket;
     public int Tier => Windlass ? 3 : Wall ? 2 : 1;
 }
 
@@ -50,7 +50,7 @@ public static class Wells
     public static readonly Vector3 HeapSize = new(1.15f, 0.42f, 0.9f);
 
     public static readonly List<Well> All = new();
-    public static readonly List<(Vector3 Pos, float Vol, float Trough)> SavedWater = new();
+    public static readonly List<(Vector3 Pos, float Vol, float Bucket)> SavedWater = new();
     public static (Mesh Mesh, Material Mat, int Layer) Log, Heap, Liquid, Still, Frost;
     static readonly List<(Mesh Mesh, Material Mat, int Layer)> Stones = new();
     static ScrewStructureRegistration _reg;
@@ -301,7 +301,7 @@ public static class Wells
         var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
         if (i >= 0)
         {
-            (w.Vol, w.TroughVol) = (SavedWater[i].Vol, SavedWater[i].Trough);
+            (w.Vol, w.Bucket) = (SavedWater[i].Vol, Mathf.Min(Bucket.Max, SavedWater[i].Bucket));
             SavedWater.RemoveAt(i);
         }
         All.Add(w);
@@ -451,8 +451,6 @@ public static class Wells
 
     public static void Clear()
     {
-        foreach (var w in All)
-            if (w.Stim) Object.Destroy(w.Stim);
         All.Clear();
         SavedWater.Clear();
         (_pond, _refill, _busyUntil, _finishAt) = (null, null, 0, 0);
@@ -480,15 +478,17 @@ public static class Wells
         {
             var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
             if (i < 0) continue;
-            (w.Vol, w.TroughVol) = (SavedWater[i].Vol, SavedWater[i].Trough);
+            (w.Vol, w.Bucket) = (SavedWater[i].Vol, Mathf.Min(Bucket.Max, SavedWater[i].Bucket));
             SavedWater.RemoveAt(i);
+            Bucket.Show(w);
             Show(w, true);
         }
     }
 
     static float Level(Well w) => Mathf.Lerp(Low, w.Wall ? 0.45f : High, Mathf.Clamp01(w.Vol / Cap(w)));
 
-    // The pool shows how much water there is; the prompts only show while there is a drink's worth.
+    // The pool shows how much water there is; the prompts only show while there is a drink's worth. Under a windlass
+    // you drink from the bucket instead: its prompts sit on the bucket and only show while it has water in it.
     public static void Show(Well w, bool snap)
     {
         if (w.Water && snap)
@@ -496,9 +496,18 @@ public static class Wells
             var p = w.Water.localPosition;
             p.y = Level(w) - Liquid.Mesh.bounds.min.y * w.Water.localScale.y;
             w.Water.localPosition = p;
-            if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Level(w) + 0.1f, 0);
+            if (w.Drink && !w.Windlass) w.Drink.transform.localPosition = new Vector3(0, Level(w) + 0.1f, 0);
         }
-        var open = w.Vol >= 1 && !w.Frozen;
+        if (w.Drink && w.Windlass)
+        {
+            var at = Bucket.WaterAt(w);
+            if ((w.Drink.transform.position - at).sqrMagnitude > 0.0001f)
+            {
+                w.Drink.transform.position = at;
+                w.Drink.UpdatePosition(at);
+            }
+        }
+        var open = (w.Windlass ? w.Bucket >= 1 && !Anim.Busy(w) : w.Vol >= 1) && !w.Frozen;
         if (w.Ice) w.Ice.localPosition = new Vector3(w.Ice.localPosition.x, Surface(w) + 0.01f - Frost.Mesh.bounds.min.y * w.Ice.localScale.y, w.Ice.localPosition.z);
         if (w.Drink && open != w.Open)
         {
@@ -521,14 +530,12 @@ public static class Wells
             if (Mathf.Abs(now - want) < 0.0005f) continue;
             var step = Mathf.MoveTowards(now, want, dt * 0.06f) - now;
             w.Water.localPosition += Vector3.up * step;
-            if (w.Drink) w.Drink.transform.localPosition = new Vector3(0, Surface(w) + 0.1f, 0);
+            if (w.Drink && !w.Windlass) w.Drink.transform.localPosition = new Vector3(0, Surface(w) + 0.1f, 0);
         }
         Reachable();
         Finish();
         if (Time.time < _next) return;
         _next = Time.time + 2;
-        foreach (var w in All)
-            if (!w.Root && w.Stim) Object.Destroy(w.Stim);
         All.RemoveAll(w => !w.Root);
         foreach (var w in All)
         {
@@ -552,23 +559,33 @@ public static class Wells
         }
     }
 
+    // One drink or one container filled: from the bucket under a windlass, from the well otherwise.
     public static void Take(Well w)
     {
-        w.Vol = Mathf.Max(0, w.Vol - 1);
-        Show(w, false);
-        Net.Water(w);
+        Sip(w);
+        Net.Water(w, false);
     }
 
-    public static void Heard(Vector3 at, float vol)
+    static void Sip(Well w)
+    {
+        if (w.Windlass) w.Bucket = Mathf.Max(0, w.Bucket - 1);
+        else w.Vol = Mathf.Max(0, w.Vol - 1);
+        Bucket.Show(w);
+        Show(w, false);
+    }
+
+    public static void Heard(Vector3 at, float vol, float bucket, bool crank)
     {
         if (Near(at, 0.5f) is { } w)
         {
-            w.Vol = vol;
+            (w.Vol, w.Bucket) = (vol, bucket);
+            if (crank) Anim.Start(w);
+            Bucket.Show(w);
             Show(w, false);
             return;
         }
         SavedWater.RemoveAll(s => Core.Flat(s.Pos - at) < 0.25f);
-        SavedWater.Add((at, vol, 0));
+        SavedWater.Add((at, vol, bucket));
     }
 
     static TheForest.Player.Actions.PlayerDrinkPondAction _pond;
@@ -616,27 +633,28 @@ public static class Wells
 
     static void Use(Well w, bool refill)
     {
-        if (!LocalPlayer.Transform || Time.time < _busyUntil || Troughs.Aiming) return;
+        if (!LocalPlayer.Transform || Time.time < _busyUntil || Bucket.Aiming) return;
         // The well you are standing at, whichever node heard the key.
         if (Near(LocalPlayer.Transform.position, 3) is not { } here) return;
         w = here;
-        if (w.Vol < 1 || !w.Drink || w.Frozen) return;
+        if (!w.Drink || !w.Open) return;
         // E is the node's take key for both: with a pot or flask in hand the game means fill it, not drink.
         if (!refill && w.Drink.HasValidContainerEquipped(out _)) refill = true;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
         if (!_refill) _refill = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerRefillContainerAction>(true);
         if (refill ? !_refill || !w.Drink.HasValidContainerEquipped(out _) : !_pond) return;
-        _busyUntil = Time.time + 2.5f;
         if (refill)
         {
+            // The game (or another mod: a pot carrying compost) can refuse; then no water is taken.
             _refill.RefillContainer(w.Drink, false);
+            if (!_refill._refillInProgress) return;
             _finishAt = Time.time + 2.2f;
         }
         else _pond.DrinkFrom(w.Drink);
+        _busyUntil = Time.time + 2.5f;
         if (Core.Client)
         {
-            w.Vol = Mathf.Max(0, w.Vol - 1);
-            Show(w, false);
+            Sip(w);
             Net.Draw(w);
         }
         else Take(w);

@@ -12,8 +12,9 @@ namespace WaterWells;
 
 // What a finished well can become, each one a structure of its own built in place with the game's blueprint:
 //   stone wall (10 stones)            deeper, holds twice the water, refills faster, never freezes;
-//   windlass (3 logs, 4 sticks, rope) on a stone well: holds three times the water, the bucket brings it up;
-//   trough (1 log)                    beside a windlass: cranked full, animals come to drink and garden beds draw on it.
+//   windlass (3 logs, 4 sticks, rope) on a stone well: holds three times the water; the crank brings up a bucketful,
+//                                     and you drink or fill a pot from the bucket until it is empty.
+// (The trough of 2.0 is gone; its recipe stays registered only so that old saves load, and a built one is taken down.)
 // A blueprint only appears while a player stands at the well holding the first thing it takes (a stone, a log), and goes
 // away again if nobody starts it.
 public static class Upgrades
@@ -27,7 +28,6 @@ public static class Upgrades
 
     // Where the pieces sit (Unity space, the structure's own).
     public const float AxleY = 1.12f, RopeZ = -0.09f, BucketRest = 0.98f, CrankX = -1.39f;
-    public const float TroughOut = 1.5f, TroughMax = 6, TroughTop = 0.27f, TroughBottom = 0.07f;
 
     public static int KindOf(int recipeId) => Array.IndexOf(Ids, recipeId);
     public static bool Ours(int recipeId) => KindOf(recipeId) >= 0;
@@ -139,19 +139,7 @@ public static class Upgrades
         d.Normalize();
         var yaw = Quaternion.LookRotation(d).eulerAngles.y;
         if (k == Wall) return (w.Pos, w.Root ? w.Root.eulerAngles.y : 0);
-        if (k == Windlass) return (w.Pos, yaw);
-        // The trough lies along the axle, just beyond the wall on whichever side of the windlass the player stands,
-        // where the bucket swings out to tip into it.
-        if (w.Windlass)
-        {
-            var f = w.Windlass.forward;
-            f.y = 0;
-            d = (Vector3.Dot(f, d) >= 0 ? f : -f).normalized;
-            yaw = Quaternion.LookRotation(d).eulerAngles.y;
-        }
-        var p = w.Pos + d * TroughOut;
-        p.y = Core.Ground(p);
-        return (p, yaw);
+        return (w.Pos, yaw);
     }
 
     // What the well can take next, given what the player holds.
@@ -159,7 +147,6 @@ public static class Upgrades
     {
         if (held == StoneId && !w.Wall) return Wall;
         if (held == Wells.LogId && w.Wall && !w.Windlass) return Windlass;
-        if (held == Wells.LogId && w.Windlass && !w.Trough) return Trough;
         return -1;
     }
 
@@ -167,13 +154,13 @@ public static class Upgrades
     public static void Request(Well w, int k, Vector3 toward)
     {
         if (w == null || !w.Root || k < 0 || k > 2) return;
-        var g = Ghosts.Find(x => x.Kind == k && Core.Flat(x.Pos - w.Pos) < (k == Trough ? 9 : 0.25f));
+        var g = Ghosts.Find(x => x.Kind == k && Core.Flat(x.Pos - w.Pos) < 0.25f);
         if (g != null)
         {
             g.Ping = Time.time;
             return;
         }
-        if (k == Wall && w.Wall || k == Windlass && (w.Windlass || !w.Wall) || k == Trough && (w.Trough || !w.Windlass)) return;
+        if (k == Wall && w.Wall || k == Windlass && (w.Windlass || !w.Wall) || k == Trough) return;
         var (pos, yaw) = Spot(w, k, toward);
         g = new Ghost { Kind = k, Pos = pos, Yaw = yaw, Ping = Time.time };
         Ghosts.Add(g);
@@ -197,7 +184,7 @@ public static class Upgrades
     // Unfinished blueprints are kept with the save (the game only keeps finished structures of ours).
     public static void Restore(int k, Vector3 pos, float yaw, int added)
     {
-        if (k < 0 || k > 2 || Ghosts.Exists(g => g.Kind == k && Core.Flat(g.Pos - pos) < 0.25f)) return;
+        if (k < 0 || k >= Trough || Ghosts.Exists(g => g.Kind == k && Core.Flat(g.Pos - pos) < 0.25f)) return;
         Ghosts.Add(new Ghost { Kind = k, Pos = pos, Yaw = yaw, Added = added, Ping = Time.time, RestoredAt = Time.time });
     }
 
@@ -332,6 +319,16 @@ public static class Upgrades
         yield return null;
         if (!root || root.gameObject.scene.name == "DontDestroyOnLoad" && !(root.GetComponent<BoltEntity>() is { } e && e.isAttached)
             || root.name.Contains("CraftingNode") || Pieces.Exists(p => p.Root == root)) yield break;
+        if (k == Trough)
+        {
+            // Left over from 2.0: the host takes it down (its log falls out like any broken structure), once the world is
+            // up, never while the save is still loading.
+            while (root && !Core.InGame) yield return null;
+            yield return new WaitForSeconds(5);
+            Core.Log("old trough taken down");
+            if (root && Core.Host && root.GetComponent<ScrewStructureDestruction>() is { } d) Core.Safe(() => d.DestroyStructure());
+            yield break;
+        }
         try
         {
             Dress(root, k);
@@ -363,35 +360,26 @@ public static class Upgrades
                         c.radius = 0.1f;
                     }
                 break;
-            case Trough:
-                if (root.Find("trough") is { } tr && tr.GetComponent<MeshFilter>() is { } tf)
-                {
-                    var c = tr.gameObject.AddComponent<BoxCollider>();
-                    (c.center, c.size) = (tf.sharedMesh.bounds.center, tf.sharedMesh.bounds.size);
-                }
-                break;
         }
     }
 
-    // Each piece belongs to the well it was built on (or, for a trough, beside).
+    // Each piece belongs to the well it was built on.
     public static void Join()
     {
         Pieces.RemoveAll(p => !p.Root);
         foreach (var w in Wells.All)
         {
             if (!w.Root) continue;
-            var (wall, wind, trough) = ((Transform)null, (Transform)null, (Transform)null);
+            var (wall, wind) = ((Transform)null, (Transform)null);
             foreach (var (t, k) in Pieces)
             {
                 var d = Core.Flat(t.position - w.Pos);
                 if (k == Wall && d < 0.3f) wall = t;
                 else if (k == Windlass && d < 0.3f) wind = t;
-                else if (k == Trough && d < 3.5f * 3.5f) trough = t;
             }
-            if (wall == w.Wall && wind == w.Windlass && trough == w.Trough) continue;
-            (w.Wall, w.Windlass, w.Trough) = (wall, wind, trough);
+            if (wall == w.Wall && wind == w.Windlass) continue;
+            (w.Wall, w.Windlass) = (wall, wind);
             Wells.Tiered(w);
-            Troughs.Attach(w);
         }
     }
 

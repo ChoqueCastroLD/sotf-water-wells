@@ -8,7 +8,7 @@ namespace WaterWells;
 // Alone, nothing is sent.
 public class Net : Packets.NetEvent
 {
-    const byte HelloMsg = 1, DigMsg = 2, SiteMsg = 3, WaterMsg = 4, DrawMsg = 5, UpgradeMsg = 6, CrankMsg = 7, TroughMsg = 8;
+    const byte HelloMsg = 1, DigMsg = 2, SiteMsg = 3, WaterMsg = 4, DrawMsg = 5, UpgradeMsg = 6, CrankMsg = 7;
 
     public static readonly Net Event = new();
     public override string Id => "WaterWells_Net";
@@ -48,13 +48,16 @@ public class Net : Packets.NetEvent
         Event.Send(p);
     }
 
-    public static void Water(Well w)
+    // Host: a well's water and its bucket's, and whether the crank just brought a bucketful up (everyone plays it).
+    public static void Water(Well w, bool crank = false)
     {
         if (!Core.Online || Core.Client) return;
-        var p = Event.NewPacket(17, GlobalTargets.Others);
+        var p = Event.NewPacket(22, GlobalTargets.Others);
         p.Packet.WriteByte(WaterMsg);
         V3(p.Packet, w.Pos);
         p.Packet.WriteFloat(w.Vol);
+        p.Packet.WriteFloat(w.Bucket);
+        p.Packet.WriteBool(crank);
         Event.Send(p);
     }
 
@@ -84,18 +87,6 @@ public class Net : Packets.NetEvent
         Event.Send(p);
     }
 
-    // Host: the trough's level, and whether a bucket was just tipped into it (everyone plays the crank).
-    public static void Trough(Well w, bool crank)
-    {
-        if (!Core.Online || Core.Client) return;
-        var p = Event.NewPacket(18, GlobalTargets.Others);
-        p.Packet.WriteByte(TroughMsg);
-        V3(p.Packet, w.Pos);
-        p.Packet.WriteFloat(w.TroughVol);
-        p.Packet.WriteBool(crank);
-        Event.Send(p);
-    }
-
     public override void Read(UdpPacket packet, BoltConnection from)
     {
         if (!Core.InGame) return;
@@ -109,11 +100,7 @@ public class Net : Packets.NetEvent
         {
             case HelloMsg when Core.Host:
                 foreach (var s in Sites.All) Site(s);
-                foreach (var w in Wells.All)
-                {
-                    Water(w);
-                    if (w.Trough) Trough(w, false);
-                }
+                foreach (var w in Wells.All) Water(w);
                 break;
             case DigMsg when Core.Host:
                 Sites.Dig(V3(packet), packet.ReadFloat());
@@ -122,7 +109,7 @@ public class Net : Packets.NetEvent
                 Sites.Heard(V3(packet), packet.ReadFloat(), packet.ReadInt(), packet.ReadBool(), packet.ReadBool());
                 break;
             case WaterMsg when Core.Client:
-                Wells.Heard(V3(packet), packet.ReadFloat());
+                Wells.Heard(V3(packet), packet.ReadFloat(), packet.ReadFloat(), packet.ReadBool());
                 break;
             case DrawMsg when Core.Host:
                 if (Wells.Near(V3(packet), 0.6f) is { } at) Wells.Take(at);
@@ -136,16 +123,8 @@ public class Net : Packets.NetEvent
                 break;
             }
             case CrankMsg when Core.Host:
-                Troughs.Crank(Wells.Near(V3(packet), 0.6f));
+                Bucket.Crank(Wells.Near(V3(packet), 0.6f));
                 break;
-            case TroughMsg when Core.Client:
-            {
-                var w = Wells.Near(V3(packet), 0.6f);
-                var vol = packet.ReadFloat();
-                var crank = packet.ReadBool();
-                if (w != null) Troughs.Heard(w, vol, crank);
-                break;
-            }
         }
     }
 }

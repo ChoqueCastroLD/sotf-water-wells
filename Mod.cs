@@ -55,7 +55,7 @@ static class Store
         foreach (var s in Sites.All)
             if (s.Ghost) d.Sites.Add(new[] { s.Pos.x, s.Pos.y, s.Pos.z, s.Yaw, s.Node ? s.Node.CountAddedIngredients() : s.Logs });
         foreach (var w in Wells.All)
-            if (w.Root) d.Wells.Add(new[] { w.Pos.x, w.Pos.y, w.Pos.z, w.Vol, w.TroughVol });
+            if (w.Root) d.Wells.Add(new[] { w.Pos.x, w.Pos.y, w.Pos.z, w.Vol, w.Bucket });
         d.Upgrades.AddRange(Upgrades.Saved());
         return d;
     }

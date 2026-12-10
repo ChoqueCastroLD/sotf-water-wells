@@ -1,7 +1,7 @@
 namespace WaterWells;
 
-// Short, eased movements that run only while they play: a stone dropping into a wall, the windlass lowering the bucket,
-// bringing it up and tipping it into the trough.
+// Short, eased movements that run only while they play: a stone dropping into a wall, the windlass lowering the bucket
+// and bringing it up full.
 public static class Anim
 {
     class Falling
@@ -28,8 +28,7 @@ public static class Anim
         public Well W;
         public Transform Axle, Bucket, Rope, Water;
         public float Start, Depth, Angle;
-        public bool Pour, Splashed, Poured, Lifting;
-        public Vector3 PourAt;      // above the trough, in the windlass's space
+        public bool Splashed;
     }
 
     static readonly List<Crank> Cranks = new();
@@ -37,9 +36,9 @@ public static class Anim
 
     // Only one-shot events: a looping or ambient one (rope_slide, wind_wood_structure_creaking) started with PlayOneShot
     // never stops and turns into a constant noise at the well.
-    const string Rope = "event:/SotF Events/player sounds/Build Sounds/build_rope", Pour = "event:/SotF Events/player sounds/Cooking/cooking_Pot_WaterEmpty";
+    const string Rope = "event:/SotF Events/player sounds/Build Sounds/build_rope";
 
-    const float Down = 1.7f, Wait = 0.5f, Up = 2.3f, Swing = 1.1f, Tip = 1.2f, Back = 1.0f;
+    const float Down = 1.7f, Wait = 0.5f, Up = 2.3f;
 
     // The bucket hangs from the axle on its rope; set up once per windlass when it is built.
     public static void Rig(Well w)
@@ -54,6 +53,7 @@ public static class Anim
             wt.gameObject.SetActive(false);
         }
         Hang(root, bucket ? bucket.localPosition : new Vector3(0, BucketRest, RopeZ));
+        Bucket.Show(w);
     }
 
     const float AxleY = Upgrades.AxleY, RopeZ = Upgrades.RopeZ, BucketRest = Upgrades.BucketRest;
@@ -70,13 +70,13 @@ public static class Anim
         rope.localScale = new Vector3(1, Mathf.Max(0.02f, d.magnitude), 1);
     }
 
-    public static void Start(Well w, bool pour)
+    public static void Start(Well w)
     {
         if (Core.Ds || !w.Windlass || Busy(w)) return;
         var root = w.Windlass;
         var c = new Crank
         {
-            W = w, Start = Time.time, Pour = pour,
+            W = w, Start = Time.time,
             Axle = root.Find("windlass_axle"), Bucket = root.Find("bucket"), Rope = root.Find("rope_line"),
         };
         if (!c.Axle || !c.Bucket) return;
@@ -84,12 +84,7 @@ public static class Anim
         // Down to the water inside the wall, in the windlass's space.
         var surface = w.Water ? root.InverseTransformPoint(w.Water.position).y : 0.2f;
         c.Depth = Mathf.Max(0.2f, BucketRest - (surface + 0.32f));
-        if (pour && w.Trough)
-        {
-            var p = root.InverseTransformPoint(w.Trough.position + Vector3.up * 0.75f);
-            c.PourAt = new Vector3(Mathf.Clamp(p.x, -0.4f, 0.4f), 0.95f, Mathf.Clamp(p.z, -1.6f, 1.6f));
-        }
-        else c.Pour = false;
+        if (c.Water) c.Water.gameObject.SetActive(false);
         Cranks.Add(c);
         Core.Sound(Rope, root.position + Vector3.up * AxleY);
     }
@@ -103,7 +98,6 @@ public static class Anim
         var rest = new Vector3(0, BucketRest, RopeZ);
         var spin = 1 / 0.09f * Mathf.Rad2Deg;   // degrees of axle per metre of rope
         Vector3 at;
-        var tilt = 0f;
         if (t < Down)
         {
             var k = Ease(t / Down);
@@ -118,7 +112,7 @@ public static class Anim
                 c.Splashed = true;
                 Core.Splash(root.TransformPoint(at + Vector3.down * 0.35f));
                 Core.Sound("event:/physics/water/water_impact_soft", root.TransformPoint(at));
-                if (c.Water) c.Water.gameObject.SetActive(true);
+                Bucket.Show(c.W, true);
             }
         }
         else if (t < Down + Wait + Up)
@@ -127,39 +121,13 @@ public static class Anim
             at = rest + Vector3.down * c.Depth * (1 - k);
             c.Angle = c.Depth * (1 - k) * spin;
         }
-        else if (c.Pour && t < Down + Wait + Up + Swing + Tip + Back)
-        {
-            var s = t - Down - Wait - Up;
-            if (s < Swing) at = Vector3.Lerp(rest, c.PourAt, Ease(s / Swing));
-            else if (s < Swing + Tip)
-            {
-                at = c.PourAt;
-                var k = (s - Swing) / Tip;
-                tilt = Mathf.Sin(Mathf.Min(1, k * 1.6f) * Mathf.PI * 0.5f) * 105 * (1 - Mathf.Max(0, k - 0.75f) * 4);
-                if (!c.Poured && k > 0.3f)
-                {
-                    c.Poured = true;
-                    Troughs.Poured(c.W);
-                    if (c.Water) c.Water.gameObject.SetActive(false);
-                    if (c.W.Trough)
-                    {
-                        Core.Splash(c.W.Trough.position + Vector3.up * 0.25f);
-                        Core.Sound(Pour, c.W.Trough.position);
-                    }
-                }
-            }
-            else at = Vector3.Lerp(c.PourAt, rest, Ease((s - Swing - Tip) / Back));
-        }
         else
         {
             Finish(c);
-            Cranks.Remove(c);
             return;
         }
         c.Bucket.localPosition = at;
-        // Tip over the trough: about the bucket's side away from the well, the bail swinging with it.
-        var away = new Vector3(c.PourAt.x, 0, c.PourAt.z).normalized;
-        c.Bucket.localRotation = tilt > 0 ? Quaternion.AngleAxis(tilt, Vector3.Cross(Vector3.up, away)) : Quaternion.identity;
+        c.Bucket.localRotation = Quaternion.identity;
         if (c.Axle) c.Axle.localRotation = Quaternion.Euler(c.Angle, 0, 0);
         Hang(root, at);
     }
@@ -171,9 +139,12 @@ public static class Anim
             c.Bucket.localPosition = new Vector3(0, BucketRest, RopeZ);
             c.Bucket.localRotation = Quaternion.identity;
         }
-        if (c.Water) c.Water.gameObject.SetActive(!c.Pour && c.Splashed);
         if (c.Axle) c.Axle.localRotation = Quaternion.identity;
         if (c.W.Windlass) Hang(c.W.Windlass, new Vector3(0, BucketRest, RopeZ));
+        // Up and full: the bucket's water shows its level and you can drink from it now.
+        Cranks.Remove(c);
+        Bucket.Show(c.W);
+        Wells.Show(c.W, true);
     }
 
     public static void Tick()

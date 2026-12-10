@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+- At a well with a windlass you now drink from the bucket. Cranking brings up three drinks of water from the well. Each drink, flask or pot you fill lowers the water in the bucket, and when it is empty you crank again.
+- The trough is gone, and so is the bucket tipping into it. A trough already built is taken down when you load your game.
+- The crank prompt shows only the key, without the stone picture.
+- If a pot or flask can't be filled (for example a pot carrying compost from Garden Beds), no water is taken from the well or the bucket.
+
 ## 2.0.1
 - Wells no longer make a constant background noise. The windlass used a creaking-wood ambience and a rope-slide loop that never stopped once started. It now plays short sounds only: the rope when the bucket goes down, a splash in the well, and water pouring into the trough.
 - A trough blueprint saved at the moment it was finished no longer comes back as a finished blueprint with nothing built.
