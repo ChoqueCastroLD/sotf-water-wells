@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+- Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
+- Multiplayer: changes to a well (digging, building, water level) are sent twice, so a lost message no longer leaves another player's well out of date.
+- Multiplayer: fixed the "exception thrown while handling lost packet" errors that could fill the log during heavy network traffic.
+- The host and every player need this version (the network messages changed).
+
 ## 2.1.0
 - At a well with a windlass you now drink from the bucket. Cranking brings up three drinks of water from the well. Each drink, flask or pot you fill lowers the water in the bucket, and when it is empty you crank again.
 - The trough is gone, and so is the bucket tipping into it. A trough already built is taken down when you load your game.
