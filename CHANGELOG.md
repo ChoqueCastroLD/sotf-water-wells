@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.2
+- Drinking from a well or its bucket only takes E while you look at the water. On servers it took E from anything within a few metres of the well.
+
 ## 2.1.1
 - Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
 - Multiplayer: changes to a well (digging, building, water level) are sent twice, so a lost message no longer leaves another player's well out of date.

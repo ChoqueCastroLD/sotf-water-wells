@@ -608,15 +608,32 @@ public static class Wells
         if (_refill && _refill._refillInProgress) _refill.CompleteRefill();
     }
 
+    // Standing at the well is not enough: in multiplayer a copied node switched on kept its prompt up and took E from
+    // whatever else was within a few metres (the game's own look test only held in single player). So a well's node is
+    // only on while you look at its water (or the bucket's), and stays on while a drink or a fill is playing.
+    const float LookReach = 3.5f;
+
+    static bool Looking(Well w)
+    {
+        var cam = LocalPlayer.MainCamTr;
+        if (!cam || !w.Drink) return false;
+        var to = w.Drink.transform.position - cam.position;
+        var along = Vector3.Dot(to, cam.forward);
+        if (along <= 0 || along > LookReach) return false;
+        var radius = w.Windlass ? 0.35f : w.Wall ? Shaft * 0.5f : Pool * 0.5f;
+        return (to - cam.forward * along).sqrMagnitude < radius * radius;
+    }
+
     static void Reachable()
     {
         if (Time.time < _nextReach) return;
-        _nextReach = Time.time + 0.25f;
+        _nextReach = Time.time + 0.1f;
         var me = LocalPlayer.Transform ? LocalPlayer.Transform.position : (Vector3?)null;
+        var busy = Time.time < _busyUntil || _finishAt > 0;
         foreach (var w in All)
         {
             if (!w.Drink) continue;
-            var near = me is { } p && (w.Pos - p).sqrMagnitude < Reach * Reach;
+            var near = me is { } p && (w.Pos - p).sqrMagnitude < Reach * Reach && (busy && w.Drink.gameObject.activeSelf || Looking(w));
             if (w.Drink.gameObject.activeSelf == near) continue;
             w.Drink.gameObject.SetActive(near);
             if (near) w.Drink.TrySetActive(w.Open);
@@ -637,7 +654,7 @@ public static class Wells
         // The well you are standing at, whichever node heard the key.
         if (Near(LocalPlayer.Transform.position, 3) is not { } here) return;
         w = here;
-        if (!w.Drink || !w.Open) return;
+        if (!w.Drink || !w.Open || !Looking(w)) return;
         // E is the node's take key for both: with a pot or flask in hand the game means fill it, not drink.
         if (!refill && w.Drink.HasValidContainerEquipped(out _)) refill = true;
         if (!_pond) _pond = LocalPlayer.Transform.GetComponentInChildren<TheForest.Player.Actions.PlayerDrinkPondAction>(true);
