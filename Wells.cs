@@ -126,6 +126,7 @@ public static class Wells
             }
             CustomBlueprintManager.SetupObjectAsCraftingNode(_reg);
             Built(Recipe());
+            Templates.Hide(_reg.prefab, Recipe()._structureNodePrefab, Recipe()._builtPrefab);
             Upgrades.Register(Log.Layer);
         }
         catch (Exception e)

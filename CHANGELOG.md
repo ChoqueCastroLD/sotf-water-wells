@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.3
+- Fixed: a well (with its roof, windlass and wall) appeared in every shot of the ending cutscene. The blueprint templates were left visible at the centre of the map, where the game stages that cutscene.
+
 ## 2.1.2
 - Drinking from a well or its bucket only takes E while you look at the water. On servers it took E from anything within a few metres of the well.
 

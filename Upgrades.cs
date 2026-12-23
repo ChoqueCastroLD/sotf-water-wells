@@ -43,6 +43,7 @@ public static class Upgrades
             Regs[k] ??= new ScrewStructureRegistration(Model(k, layer), Ids[k], Names[k] + "Recipe");
             CustomBlueprintManager.SetupObjectAsCraftingNode(Regs[k]);
             Built(Recipe(k), k);
+            Templates.Hide(Regs[k].prefab, Recipe(k)._structureNodePrefab, Recipe(k)._builtPrefab);
         }
     }
 
