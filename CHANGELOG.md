@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.5
+- Kelvin, Virginia, cannibals, animals and thralls walk around a well now, as they do around the game's own furniture. They used to walk right through the water.
+
 ## 2.1.4
 - Fixed: wells stayed standing when you quit to the title and loaded another save, started a new game or joined a server without closing the game. They never got into a save.
 

@@ -140,6 +140,9 @@
       <Reference Include="Sons.Atmosphere"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Atmosphere.dll</HintPath></Reference>
       <Reference Include="Sons.Environment"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Environment.dll</HintPath></Reference>
       <Reference Include="Sons.Ai.Vail"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Ai.Vail.dll</HintPath></Reference>
+      <Reference Include="AstarPathfindingProject"><HintPath>$(GameDir)\_RedLoader\Game\AstarPathfindingProject.dll</HintPath></Reference>
+      <Reference Include="PackageTools"><HintPath>$(GameDir)\_RedLoader\Game\PackageTools.dll</HintPath></Reference>
+      <Reference Include="Drawing"><HintPath>$(GameDir)\_RedLoader\Game\Drawing.dll</HintPath></Reference>
       <Reference Include="Sons.Areas"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Areas.dll</HintPath></Reference>
       <Reference Include="Sons.Animation.Mae"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Animation.Mae.dll</HintPath></Reference>
       <Reference Include="Sons.Save"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Save.dll</HintPath></Reference>

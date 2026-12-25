@@ -46,6 +46,8 @@ public static class Wells
     const float LogLength = 2.6f, LogThick = 0.34f;
     static readonly float[] LogY = { 0.1f, 0.18f, 0.29f };
     public const float Pool = 0.9f, Low = 0.1f, High = 0.33f;
+    // How far from its middle creatures and companions plan their way past it. The tips of the logs and the roof end at 1.6 m, and they cut corners.
+    const float Berth = 2.4f;
     public static readonly Vector3 HeapAt = new(1.55f, 0, 0.95f);
     public static readonly Vector3 HeapSize = new(1.15f, 0.42f, 0.9f);
 
@@ -298,6 +300,18 @@ public static class Wells
             var g = Object.Instantiate(_grass, root);
             g.transform.localPosition = new Vector3(0.3f, 0, 0.2f);
             g.transform.localScale = new Vector3(3.2f, 1, 3.2f);
+        }
+        // Everyone goes around it, as with the game's own furniture, instead of wading through the water.
+        if (Core.Host)
+        {
+            var go = new GameObject("Cut");
+            go.transform.SetParent(root, false);
+            var cut = go.AddComponent<Pathfinding.NavmeshCut>();
+            cut.type = Pathfinding.NavmeshCut.MeshType.Circle;
+            cut.circleRadius = Berth;
+            cut.circleResolution = 8;
+            cut.height = 2;
+            cut.radiusExpansionMode = Pathfinding.NavmeshCut.RadiusExpansionMode.DontExpand;
         }
         var i = SavedWater.FindIndex(s => Core.Flat(s.Pos - w.Pos) < 0.25f);
         if (i >= 0)
