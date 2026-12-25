@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.6
+- Runs only on the official RedLoader. On the Modstoke loader it now stays off and says so in the log: "This mod requires official RedLoader, you can install it using the SOTF Mods Launcher at https://sotf-mods.com/launcher".
+
 ## 2.1.5
 - Kelvin, Virginia, cannibals, animals and thralls walk around a well now, as they do around the game's own furniture. They used to walk right through the water.
 

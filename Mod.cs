@@ -5,6 +5,9 @@ namespace WaterWells;
 
 public class WaterWellsMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveReceiver
 {
+    // Only on the official RedLoader (OfficialLoader.cs): on Modstoke the mod is not registered at all.
+    protected override void OnPreSupportModule() => OfficialLoader.Check("Water Wells");
+
     public string Name => "WaterWells";
     public bool IncludeInPlayerSave => false;
     public Data Save() => Store.Save();
@@ -12,14 +15,23 @@ public class WaterWellsMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveRe
 
     bool _setup;
 
-    protected override void OnSdkInitialized() => Setup();
+    protected override void OnSdkInitialized()
+    {
+        if (OfficialLoader.Missing) return;
+        Setup();
+    }
 
     // (A dedicated server never calls OnSdkInitialized: it sets up before the save is read, and has no player to wait
     // for, the world being up is enough.)
-    public void OnBeforeLoadSave() => Setup();
+    public void OnBeforeLoadSave()
+    {
+        if (OfficialLoader.Missing) return;
+        Setup();
+    }
 
     protected override void OnGameStart()
     {
+        if (OfficialLoader.Missing) return;
         Setup();
         Core.Started = true;
     }
