@@ -21,7 +21,12 @@ internal static class Templates
             _holder.SetActive(false);
         }
         foreach (var go in objects)
-            if (go && go.transform.parent == null && go.transform.position.sqrMagnitude < 1f)
-                go.transform.SetParent(_holder.transform, false);
+        {
+            if (!go) continue;
+            // (A copy inherits the flag that keeps the templates through a change of scene: whatever was built from them
+            // would outlive its world and stand in the next one that is loaded, too.)
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.None;
+            if (go.transform.parent == null && go.transform.position.sqrMagnitude < 1f) go.transform.SetParent(_holder.transform, false);
+        }
     }
 }

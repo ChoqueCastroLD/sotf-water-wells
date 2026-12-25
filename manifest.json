@@ -2,7 +2,7 @@
   "id": "WaterWells",
   "name": "Water Wells",
   "author": "sotf-mods.com",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "Dig with the shovel until water seeps in and frame the hole with three logs. Then build it up: a stone wall (more water, faster refill, no more freezing), and a roofed windlass: crank a bucketful up and drink or fill your pot from the bucket.",
   "loaderVersion": "0.8.6",
   "type": "Mod",

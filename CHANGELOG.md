@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.4
+- Fixed: wells stayed standing when you quit to the title and loaded another save, started a new game or joined a server without closing the game. They never got into a save.
+
 ## 2.1.3
 - Fixed: a well (with its roof, windlass and wall) appeared in every shot of the ending cutscene. The blueprint templates were left visible at the centre of the map, where the game stages that cutscene.
 
